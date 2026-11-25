@@ -22,7 +22,8 @@ The code is never run.
 | Dev/test split and evaluation command | Done |
 | Tests and CI (Linux, Windows, macOS) | Done |
 | Loop detection: for/while from control flow, comprehensions, nesting (T3.1) | Done |
-| Loop bounds, nesting and sequence rules, built-in costs (T3.2–T3.4) | Weeks 9–14 |
+| Loop bounds: n, log n, constant, 2^n or unknown, traced through data flow (T3.2) | Done |
+| Nesting and sequence rules, built-in costs (T3.3–T3.4) | Weeks 13–14 |
 | External-call counting (T4) | Weeks 11–16 |
 | Comparison with the previous version, pull request comment (T5) | Weeks 16–19 |
 
@@ -99,6 +100,7 @@ graph.edge_counts()                  # Counter of edge kinds
 src/pr_complexity/   the tool
   graphs.py          the only module that talks to the graph library
   loops.py           finds loops: natural loops in the control flow, plus comprehensions
+  bounds.py          how many times each loop can run, from the data flow
   analysis.py        complexity analysis (not written yet)
   evaluation.py      scoring predictions: accuracy, coverage, confusion matrices
   cli.py             command line

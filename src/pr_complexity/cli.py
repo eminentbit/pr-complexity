@@ -3,7 +3,7 @@
     pr-complexity functions FILE              list the functions in a file
     pr-complexity graph FILE [--function F]   summarise a function's program graph
                              [--dot OUT.dot]  and optionally export it
-    pr-complexity loops FILE [--function F]   list the loops of each function
+    pr-complexity loops FILE [--function F]   list each function's loops and their bounds
     pr-complexity codecomplex-stats [--data FILE] [--split S]
                                               count programs and graph failures
                                               in the CodeComplex dataset
@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from .analysis import COMPLEXITY_CLASSES
+from .bounds import input_functions, loop_bounds
 from .datasets.codecomplex import (
     DEFAULT_PATH,
     LABELS,
@@ -79,7 +80,9 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 
 def _cmd_loops(args: argparse.Namespace) -> int:
-    functions = split_functions(Path(args.file).read_text(encoding="utf-8"))
+    source = Path(args.file).read_text(encoding="utf-8")
+    helpers = input_functions(source)
+    functions = split_functions(source)
     if args.function:
         functions = [f for f in functions if f.name == args.function]
         if not functions:
@@ -92,10 +95,13 @@ def _cmd_loops(args: argparse.Namespace) -> int:
             print(f"{fn.name}: {exc}")
             continue
         loops = find_loops(graph)
+        bounds = loop_bounds(graph, loops, helpers)
         print(f"{fn.name}: {len(loops)} loop(s)")
         for loop in loops:
             line = fn.start_line + loop.line - 1
-            print(f"  line {line}: {'  ' * (loop.depth - 1)}{loop.kind} (depth {loop.depth})")
+            bound = bounds[loop.header]
+            print(f"  line {line}: {'  ' * (loop.depth - 1)}{loop.kind} (depth {loop.depth})"
+                  f"  {bound}: {bound.reason}")
     return 0
 
 

@@ -22,6 +22,7 @@ def test_loops_command(capsys):
     out = capsys.readouterr().out
     assert "count_equal_pairs: 2 loop(s)" in out
     assert "for (depth 2)" in out
+    assert "O(n): `xs` grows with the input" in out
 
 
 def test_unknown_function(capsys):
