@@ -64,7 +64,7 @@ def find_loops(graph: ProgramGraph) -> list[Loop]:
         depth, p = 1, parent
         while p is not None:
             depth, p = depth + 1, found[p][2]
-        loops.append(Loop(header, kind, node.line, node.column or 0, depth, parent, body))
+        loops.append(Loop(header, kind, node.line or 0, node.column or 0, depth, parent, body))
     return sorted(loops, key=lambda loop: (loop.line, loop.column))
 
 

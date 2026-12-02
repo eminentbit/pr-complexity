@@ -19,6 +19,7 @@ import warnings
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from importlib import import_module
 
 import tree_sitter_languages
 
@@ -78,7 +79,7 @@ def _load_code_graph():
         code_tokenize_parsers.load_language = get_language
         code_ast_parsers.load_language = get_language
 
-        import code_graph
+        code_graph = import_module("code_graph")
 
     _code_graph = code_graph
     return code_graph
@@ -198,7 +199,8 @@ def build_graph(
 
 
 def _convert(raw, lang: str, source: str) -> ProgramGraph:
-    from code_graph.graph import SymbolNode, TokenNode
+    code_graph_graph = import_module("code_graph.graph")
+    SymbolNode, TokenNode = code_graph_graph.SymbolNode, code_graph_graph.TokenNode
 
     graph = ProgramGraph(lang=lang, source=source)
     ids: dict[int, int] = {}
