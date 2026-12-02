@@ -22,7 +22,7 @@ The scripts and raw results are in `experiments/library_comparison/`.
 ## Results
 
 | Check | code_graph | Scalpel 1.0b0 |
-|---|---|---|
+| --- | --- | --- |
 | Graphs built | 11 of 11 | 11 of 11 |
 | Loops found | 13 of 13, each as a cycle of `controlflow` edges through its `for`/`while` node | 13 of 13, but as 16 back edges: loops with branches (binary search, merge sort, nested loops) give more than one, so they must be grouped by loop header |
 | Loop header traced to a parameter | 6 of 11 functions | 5 of 11: misses `n` in `while n > 1` (`halving_while`), because its SSA has no entry for the parameter |

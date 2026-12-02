@@ -22,7 +22,7 @@ pasted at the top of the file, so recursion in the source often has nothing
 to do with the program's label.
 
 | Label | Programs that run recursion |
-|---|---|
+| --- | --- |
 | O(1) | 15 of 791 (2%) |
 | O(log n) | 48 of 669 (7%) |
 | O(n) | 18 of 853 (2%) |
@@ -34,7 +34,7 @@ to do with the program's label.
 **What shape** (a program can have more than one recursive function):
 
 | Shape | Programs | Can the cost be read from the code? |
-|---|---|---|
+| --- | --- | --- |
 | Memoised, or a table of visited states (`dp[i][j] != -1`, `if x in memo`, `@lru_cache`) | 113 | No: the cost is the number of distinct states times the work per state, not the number of calls |
 | Shrinkage not visible (no `n - 1`, `n // 2` or half slice in the call) | 55 | No |
 | Call inside a loop (depth-first search, backtracking) | 39 | No: depth and branching depend on the input data |
