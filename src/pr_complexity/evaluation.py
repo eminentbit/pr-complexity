@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .analysis import COMPLEXITY_CLASSES, estimate_complexity
+from .bounds import input_functions
 from .datasets.codecomplex import Program
 from .graphs import GraphBuildError, build_graph, wrap_module
 
@@ -33,7 +34,7 @@ def predict_program(source: str) -> str:
     except GraphBuildError:
         return UNKNOWN
     try:
-        predicted = estimate_complexity(graph)
+        predicted = estimate_complexity(graph, input_functions(source))
     except NotImplementedError:
         return UNKNOWN
     if predicted not in COMPLEXITY_CLASSES:

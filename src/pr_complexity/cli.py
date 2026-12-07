@@ -3,7 +3,7 @@
     pr-complexity functions FILE              list the functions in a file
     pr-complexity graph FILE [--function F]   summarise a function's program graph
                              [--dot OUT.dot]  and optionally export it
-    pr-complexity loops FILE [--function F]   list each function's loops and their bounds
+    pr-complexity loops FILE [--function F]   each function's class, loops and their bounds
     pr-complexity codecomplex-stats [--data FILE] [--split S]
                                               count programs and graph failures
                                               in the CodeComplex dataset
@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import sys
 from pathlib import Path
 
-from .analysis import COMPLEXITY_CLASSES
+from .analysis import COMPLEXITY_CLASSES, analyse
 from .bounds import input_functions, loop_bounds
 from .datasets.codecomplex import (
     DEFAULT_PATH,
@@ -94,9 +95,15 @@ def _cmd_loops(args: argparse.Namespace) -> int:
         except GraphBuildError as exc:
             print(f"{fn.name}: {exc}")
             continue
-        loops = find_loops(graph)
-        bounds = loop_bounds(graph, loops, helpers)
-        print(f"{fn.name}: {len(loops)} loop(s)")
+        estimate = analyse(graph, helpers)
+        loops, bounds = estimate.loops or find_loops(graph), estimate.bounds
+        if not bounds:
+            bounds = loop_bounds(graph, loops, helpers)
+        offset = fn.start_line - 1
+        reason = re.sub(r"line (\d+)",
+                        lambda m, k=offset: f"line {int(m.group(1)) + k}", estimate.reason)
+        print(f"{fn.name}: {estimate.complexity}, {len(loops)} loop(s)")
+        print(f"  why: {reason}")
         for loop in loops:
             line = fn.start_line + loop.line - 1
             bound = bounds[loop.header]

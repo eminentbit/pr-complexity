@@ -20,7 +20,8 @@ def test_graph_command_writes_dot(tmp_path, capsys):
 def test_loops_command(capsys):
     assert main(["loops", str(EXAMPLE)]) == 0
     out = capsys.readouterr().out
-    assert "count_equal_pairs: 2 loop(s)" in out
+    assert "count_equal_pairs: O(n^2), 2 loop(s)" in out
+    assert "why: for at line" in out
     assert "for (depth 2)" in out
     assert "O(n): `xs` grows with the input" in out
 

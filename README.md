@@ -23,7 +23,8 @@ The code is never run.
 | Tests and CI (Linux, Windows, macOS) | Done |
 | Loop detection: for/while from control flow, comprehensions, nesting (T3.1) | Done |
 | Loop bounds: n, log n, constant, 2^n or unknown, traced through data flow (T3.2) | Done |
-| Nesting and sequence rules, built-in costs (T3.3–T3.4) | Weeks 13–14 |
+| Nesting and sequence rules, one class per function; retry loops skipped, recursion reported (T3.3) | Done: 35.1% accuracy on the dev split, see `experiments/first_evaluation/` |
+| Built-in call costs (T3.4) | Week 14 |
 | External-call counting (T4) | Weeks 11–16 |
 | Comparison with the previous version, pull request comment (T5) | Weeks 16–19 |
 

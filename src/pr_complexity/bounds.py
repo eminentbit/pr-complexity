@@ -444,6 +444,21 @@ class _Sizes:
         ancestors = set(self.nav.ancestors(token))
         return sum(1 for lp in self.statement_loops if lp.body & ancestors)
 
+    def growing_loop_depth(self, token: int) -> int:
+        """Like loop_depth, but a for loop over something of constant size
+        (``for i in range(1, 12)``) does not count."""
+        ancestors = set(self.nav.ancestors(token))
+        depth = 0
+        for lp in self.statement_loops:
+            if not lp.body & ancestors:
+                continue
+            if lp.kind == "for":
+                iterable = _for_iterable(self.nav, lp.header)
+                if iterable is not None and self.iterable_length(iterable) == 0:
+                    continue
+            depth += 1
+        return depth
+
     def is_container(self, node: int) -> bool:
         nav = self.nav
         node = _strip_parens(nav, node)
@@ -485,7 +500,7 @@ class _Sizes:
                 grows = (func is not None and nav.is_token(func) and nav.label(func) in MUTATORS
                          and nav.kids(parent)[:1] == [node.id])
             if grows:
-                depth = max(depth, self.loop_depth(node.id))
+                depth = max(depth, self.growing_loop_depth(node.id))
         return {0: 0, 1: 1}.get(depth)
 
     # iteration counts --------------------------------------------------------

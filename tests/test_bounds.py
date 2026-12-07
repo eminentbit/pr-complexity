@@ -94,6 +94,14 @@ def test_list_appended_outside_loops_stays_constant():
     assert one("ys = []\nys.append(1)\nys.append(2)\nfor y in ys:\n    print(y)") == "O(1)"
 
 
+def test_list_filled_by_a_constant_loop_stays_constant():
+    # CodeComplex program 1299: the list never holds more than 11 items
+    source = "ys = []\nfor i in range(1, 12):\n    ys.append(i)\nfor y in ys:\n    print(y)"
+    assert bounds_of("def f(xs):\n" + "".join(f"    {s}\n" for s in source.split("\n"))) == [
+        "O(1)", "O(1)"
+    ]
+
+
 def test_dict_filled_in_a_loop_grows():
     source = "d = {}\nfor x in xs:\n    d[x] = 1\nfor k in d:\n    print(k)"
     assert bounds_of("def f(xs):\n" + "".join(f"    {s}\n" for s in source.split("\n"))) == [

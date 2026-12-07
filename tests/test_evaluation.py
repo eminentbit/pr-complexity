@@ -7,7 +7,7 @@ SCRIPT = "n = int(input())\nfor i in range(n):\n    print(i)\n"
 
 
 def test_unknown_while_analysis_is_not_implemented(monkeypatch):
-    def not_yet(graph):
+    def not_yet(graph, input_funcs=frozenset()):
         raise NotImplementedError
 
     monkeypatch.setattr(evaluation, "estimate_complexity", not_yet)
@@ -17,7 +17,7 @@ def test_unknown_while_analysis_is_not_implemented(monkeypatch):
 def test_prediction_comes_from_the_wrapped_module(monkeypatch):
     seen = []
 
-    def fake(graph):
+    def fake(graph, input_funcs=frozenset()):
         seen.append(graph)
         return "O(n)"
 
@@ -28,13 +28,13 @@ def test_prediction_comes_from_the_wrapped_module(monkeypatch):
 
 
 def test_invalid_class_is_an_error(monkeypatch):
-    monkeypatch.setattr(evaluation, "estimate_complexity", lambda graph: "O(n!)")
+    monkeypatch.setattr(evaluation, "estimate_complexity", lambda graph, *_: "O(n!)")
     with pytest.raises(ValueError, match="O\\(n!\\)"):
         predict_program(SCRIPT)
 
 
 def test_syntax_error_is_unknown(monkeypatch):
-    monkeypatch.setattr(evaluation, "estimate_complexity", lambda graph: "O(1)")
+    monkeypatch.setattr(evaluation, "estimate_complexity", lambda graph, *_: "O(1)")
     assert predict_program("for i in range(:\n") == "unknown"
 
 
