@@ -1,25 +1,25 @@
-"""The worst-case time-complexity class of one function (T3.3).
+"""The worst-case time-complexity class of one function (T3.3, T3.4).
 
-Each loop costs its bound (bounds.py) times the cost of the most expensive
-loop directly inside it; the function costs as much as its most expensive
-top-level loop. So nested loops multiply (n * n = n^2, n * log n =
-n log n) and loops in sequence take the larger.
+Each loop costs its bound (bounds.py) times the most expensive step it runs
+on every iteration: a loop inside it, or a built-in call such as
+``sorted(xs)`` (n log n) or ``sum(xs)`` (n). The function costs as much as
+its most expensive top-level step. So nested loops multiply (n * n = n^2,
+n * log n = n log n) and steps in sequence take the larger.
 
-The result is "unknown" when any loop has an unknown bound, or when the
-function calls itself (decision D2: recursion is detected, not estimated).
-Retry loops, ``while True:`` around a ``try`` that leaves the loop on
-success, are skipped and count as running once, as agreed with my
+The result is "unknown" when any loop bound or call cost is unknown, or
+when the function calls itself (decision D2: recursion is detected, not
+estimated). Retry loops, ``while True:`` around a ``try`` that leaves the
+loop on success, are skipped and count as running once, as agreed with my
 supervisor: how often they repeat depends on run-time failures.
 
-Calls are not costed yet: ``sorted(xs)`` inside a function counts as a
-single step until the cost table for built-in calls (T3.4) is added.
+Calls to the program's own functions are not costed yet.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .bounds import Bound, loop_bounds
+from .bounds import EXP, Bound, CallCost, call_costs, loop_bounds
 from .graphs import ProgramGraph
 from .loops import Loop, _in_nested_scope, _root_function, _syntax_parents, find_loops
 
@@ -83,13 +83,16 @@ class Estimate:
     loops: list[Loop] = field(default_factory=list)
     bounds: dict[int, Bound] = field(default_factory=dict)
     skipped: list[int] = field(default_factory=list)  # lines of skipped retry loops
+    calls: list[CallCost] = field(default_factory=list)
 
 
-def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset()) -> Estimate:
+def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
+            builtin_costs: bool = True) -> Estimate:
     """Estimate the worst-case time complexity of the function in ``graph``.
 
     ``input_funcs`` names functions of the same file that read input (see
-    :func:`pr_complexity.bounds.input_functions`).
+    :func:`pr_complexity.bounds.input_functions`). ``builtin_costs=False``
+    leaves out the costs of built-in calls (T3.3 alone, for comparison).
     """
     recursive_line = _recursive_call_line(graph)
     if recursive_line is not None:
@@ -97,64 +100,67 @@ def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset()) -> E
 
     loops = find_loops(graph)
     bounds = loop_bounds(graph, loops, input_funcs)
+    calls = call_costs(graph, loops, input_funcs) if builtin_costs else []
     retry = {lp.header for lp in loops if _is_retry_loop(graph, lp)}
 
     for lp in loops:
         if lp.header not in retry and cost_of(bounds[lp.header]) is None:
             return Estimate(UNKNOWN, f"line {lp.line}: {bounds[lp.header].reason}",
-                            None, loops, bounds)
+                            None, loops, bounds, calls=calls)
+    for call in calls:
+        if call_cost(call) is None:
+            return Estimate(UNKNOWN, f"line {call.line}: {call.reason}",
+                            None, loops, bounds, calls=calls)
 
-    children: dict[int | None, list[Loop]] = {}
-    for lp in loops:
-        children.setdefault(lp.parent, []).append(lp)
+    # A tree of steps: each loop holds the loops and calls it runs on every iteration.
+    steps: list[_Step] = [_Step(lp.header, lp.parent, f"{lp.kind} at line {lp.line}",
+                                ONE if lp.header in retry else cost_of(bounds[lp.header]),
+                                "skipped retry loop" if lp.header in retry
+                                else str(bounds[lp.header]))
+                          for lp in loops]
+    steps += [_Step(c.node, c.loop, f"{c.name} at line {c.line}", call_cost(c),
+                    call_cost(c).complexity()) for c in calls]
+    children: dict[int | None, list[_Step]] = {}
+    for step in steps:
+        children.setdefault(step.parent, []).append(step)
 
-    def cost(loop: Loop) -> Cost:
-        inner = max((cost(c) for c in children.get(loop.header, [])), default=ONE)
-        own = ONE if loop.header in retry else cost_of(bounds[loop.header])
-        return own.times(inner)
+    def total(step: _Step) -> Cost:
+        return step.own.times(max((total(c) for c in children.get(step.key, [])), default=ONE))
+
+    def chain(step: _Step) -> list[_Step]:
+        kids = children.get(step.key, [])
+        return [step, *chain(max(kids, key=total))] if kids else [step]
 
     tops = children.get(None, [])
-    total = max((cost(lp) for lp in tops), default=ONE)
+    if not tops:
+        return Estimate("O(1)", "no loops or costly calls", ONE, loops, bounds, calls=calls)
+    worst = max(tops, key=total)
+    cost = total(worst)
+    reason = " > ".join(f"{s.what} ({s.shown})" for s in chain(worst))
     skipped = [lp.line for lp in loops if lp.header in retry]
-    return Estimate(total.complexity(), _explain(total, tops, children, bounds, retry),
-                    total, loops, bounds, skipped)
+    return Estimate(cost.complexity(), reason, cost, loops, bounds, skipped, calls)
+
+
+@dataclass(frozen=True)
+class _Step:
+    key: int
+    parent: int | None
+    what: str
+    own: Cost
+    shown: str
+
+
+def call_cost(call: CallCost) -> Cost | None:
+    if call.size is None:
+        return None
+    if call.size >= EXP:
+        return Cost(exponential=True)
+    return Cost(degree=call.size, logs=1 if call.sorts else 0)
 
 
 def estimate_complexity(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset()) -> str:
     """Return the worst-case time-complexity class of one function."""
     return analyse(graph, input_funcs).complexity
-
-
-# --------------------------------------------------------------------------
-# Explanations
-# --------------------------------------------------------------------------
-
-
-def _explain(total: Cost, tops, children, bounds, retry) -> str:
-    if not tops:
-        return "no loops"
-
-    def chain(loop: Loop) -> list[Loop]:
-        """The most expensive path of nested loops starting at this one."""
-        kids = children.get(loop.header, [])
-        if not kids:
-            return [loop]
-        best = max(kids, key=lambda c: _path_cost(c, children, bounds, retry))
-        return [loop, *chain(best)]
-
-    worst = max(tops, key=lambda lp: _path_cost(lp, children, bounds, retry))
-    parts = []
-    for lp in chain(worst):
-        bound = "skipped retry loop" if lp.header in retry else str(bounds[lp.header])
-        parts.append(f"{lp.kind} at line {lp.line} ({bound})")
-    return " > ".join(parts)
-
-
-def _path_cost(loop: Loop, children, bounds, retry) -> Cost:
-    inner = max((_path_cost(c, children, bounds, retry) for c in children.get(loop.header, [])),
-                default=ONE)
-    own = ONE if loop.header in retry else (cost_of(bounds[loop.header]) or ONE)
-    return own.times(inner)
 
 
 # --------------------------------------------------------------------------

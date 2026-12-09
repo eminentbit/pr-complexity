@@ -15,7 +15,6 @@ def complexity(body, params="xs, n"):
 
 NOT_YET = {
     "merge_sort": "recursion is reported as unknown (D2)",
-    "sorted_call": "calls are costed in T3.4",
 }
 
 

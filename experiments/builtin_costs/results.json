@@ -1,0 +1,170 @@
+{
+  "no call costs (T3.3)": {
+    "all": {
+      "accuracy": 35.1,
+      "coverage": 79.1
+    },
+    "label O(1)": {
+      "accuracy": 69.8,
+      "coverage": 91.1
+    },
+    "label O(log n)": {
+      "accuracy": 11.6,
+      "coverage": 68.6
+    },
+    "label O(n log n)": {
+      "accuracy": 0.2,
+      "coverage": 77.5
+    },
+    "label O(n)": {
+      "accuracy": 58.5,
+      "coverage": 82.5
+    },
+    "label O(n^2)": {
+      "accuracy": 48.8,
+      "coverage": 81.8
+    },
+    "label O(n^3)": {
+      "accuracy": 33.9,
+      "coverage": 77.1
+    },
+    "label exponential": {
+      "accuracy": 11.8,
+      "coverage": 70.4
+    },
+    "no functions": {
+      "accuracy": 44.0,
+      "coverage": 77.2
+    },
+    "with functions": {
+      "accuracy": 21.4,
+      "coverage": 82.0
+    }
+  },
+  "full table (default)": {
+    "all": {
+      "accuracy": 39.3,
+      "coverage": 77.4
+    },
+    "label O(1)": {
+      "accuracy": 65.7,
+      "coverage": 91.0
+    },
+    "label O(log n)": {
+      "accuracy": 11.2,
+      "coverage": 68.4
+    },
+    "label O(n log n)": {
+      "accuracy": 34.5,
+      "coverage": 75.7
+    },
+    "label O(n)": {
+      "accuracy": 56.0,
+      "coverage": 81.5
+    },
+    "label O(n^2)": {
+      "accuracy": 50.3,
+      "coverage": 79.2
+    },
+    "label O(n^3)": {
+      "accuracy": 33.5,
+      "coverage": 74.1
+    },
+    "label exponential": {
+      "accuracy": 8.1,
+      "coverage": 66.1
+    },
+    "no functions": {
+      "accuracy": 49.7,
+      "coverage": 75.6
+    },
+    "with functions": {
+      "accuracy": 23.3,
+      "coverage": 80.3
+    }
+  },
+  "without conversions": {
+    "all": {
+      "accuracy": 39.6,
+      "coverage": 77.7
+    },
+    "label O(1)": {
+      "accuracy": 67.4,
+      "coverage": 91.0
+    },
+    "label O(log n)": {
+      "accuracy": 11.4,
+      "coverage": 68.4
+    },
+    "label O(n log n)": {
+      "accuracy": 36.5,
+      "coverage": 76.4
+    },
+    "label O(n)": {
+      "accuracy": 55.3,
+      "coverage": 81.8
+    },
+    "label O(n^2)": {
+      "accuracy": 48.8,
+      "coverage": 79.7
+    },
+    "label O(n^3)": {
+      "accuracy": 33.5,
+      "coverage": 74.3
+    },
+    "label exponential": {
+      "accuracy": 8.1,
+      "coverage": 66.1
+    },
+    "no functions": {
+      "accuracy": 50.5,
+      "coverage": 75.8
+    },
+    "with functions": {
+      "accuracy": 22.7,
+      "coverage": 80.6
+    }
+  },
+  "sorting only": {
+    "all": {
+      "accuracy": 40.4,
+      "coverage": 78.9
+    },
+    "label O(1)": {
+      "accuracy": 69.0,
+      "coverage": 91.0
+    },
+    "label O(log n)": {
+      "accuracy": 11.6,
+      "coverage": 68.6
+    },
+    "label O(n log n)": {
+      "accuracy": 37.0,
+      "coverage": 76.9
+    },
+    "label O(n)": {
+      "accuracy": 55.1,
+      "coverage": 82.5
+    },
+    "label O(n^2)": {
+      "accuracy": 48.8,
+      "coverage": 81.8
+    },
+    "label O(n^3)": {
+      "accuracy": 34.1,
+      "coverage": 76.8
+    },
+    "label exponential": {
+      "accuracy": 11.8,
+      "coverage": 70.1
+    },
+    "no functions": {
+      "accuracy": 51.8,
+      "coverage": 77.1
+    },
+    "with functions": {
+      "accuracy": 22.8,
+      "coverage": 81.8
+    }
+  }
+}

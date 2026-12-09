@@ -202,39 +202,75 @@ def _natural_loop(header: int, tail: int, pred: dict[int, set[int]]) -> set[int]
 
 
 def _comprehension_loops(graph, parents, root, statement_loops):
-    children: dict[int, list[int]] = defaultdict(list)
-    for child, parent in parents.items():
-        children[parent].append(child)
+    placement = _Placement(graph, parents, statement_loops)
+    loops = {}
+    for comp in (n.id for n in graph if n.label in COMPREHENSIONS and n.kind == "syntax"):
+        if _in_nested_scope(comp, parents, root, graph):
+            continue
+        outer = placement.loop_running(comp)
+        for clause in placement.clauses(comp):
+            loops[clause] = ("comprehension", frozenset(), outer)
+            outer = clause
+    return loops
 
-    def position(node_id):
-        n = graph.nodes[node_id]
+
+def loops_running(graph: ProgramGraph, nodes) -> dict[int, int | None]:
+    """For each syntax node, the header of the innermost loop that runs it
+    on every iteration, or None if no loop of the function does.
+
+    The rules are those that place comprehensions: an expression in a for
+    loop's iterable, or in the iterable of a comprehension's first clause,
+    is evaluated once, outside that loop; a while loop's condition runs on
+    every iteration.
+    """
+    parents = _syntax_parents(graph)
+    root = _root_function(graph, parents)
+    statement_loops = _statement_loops(graph, parents, root)
+    placement = _Placement(graph, parents, statement_loops)
+    return {node: placement.loop_running(node) for node in nodes}
+
+
+class _Placement:
+    """Which loop runs a given piece of code."""
+
+    def __init__(self, graph, parents, statement_loops):
+        self.graph, self.parents, self.statement_loops = graph, parents, statement_loops
+        self.children: dict[int, list[int]] = defaultdict(list)
+        for child, parent in parents.items():
+            self.children[parent].append(child)
+        self.cfg_nodes = {e.source for e in graph.edges_of("controlflow")}
+        self.cfg_nodes |= {e.target for e in graph.edges_of("controlflow")}
+
+    def position(self, node_id):
+        n = self.graph.nodes[node_id]
         return (n.line or 0, n.column or 0)
 
-    def clauses(comprehension):
-        found = [c for c in children[comprehension] if graph.nodes[c].label == "for_in_clause"]
-        return sorted(found, key=position)
+    def clauses(self, comprehension):
+        found = [c for c in self.children[comprehension]
+                 if self.graph.nodes[c].label == "for_in_clause"]
+        return sorted(found, key=self.position)
 
-    def innermost_statement_loop(statement):
+    def innermost_statement_loop(self, statement):
         """Innermost for/while loop that runs this statement every iteration."""
-        holders = [h for h, (_, body, _) in statement_loops.items() if statement in body]
+        loops = self.statement_loops
+        holders = [h for h, (_, body, _) in loops.items() if statement in body]
         if not holders:
             return None
-        inner = min(holders, key=lambda h: len(statement_loops[h][1]))
-        if inner == statement and graph.nodes[statement].label == "for_statement":
-            # A comprehension in a for loop's header is its iterable: evaluated once.
-            return statement_loops[inner][2]
+        inner = min(holders, key=lambda h: len(loops[h][1]))
+        if inner == statement and self.graph.nodes[statement].label == "for_statement":
+            # Code in a for loop's header is its iterable: evaluated once.
+            return loops[inner][2]
         return inner
 
-    cfg_nodes = {e.source for e in graph.edges_of("controlflow")}
-    cfg_nodes |= {e.target for e in graph.edges_of("controlflow")}
-
-    def context(comprehension):
-        """The loop that runs a comprehension, walking out through the syntax tree."""
-        previous, node = comprehension, parents.get(comprehension)
+    def loop_running(self, start):
+        """The loop that runs ``start``, walking out through the syntax tree."""
+        if start in self.cfg_nodes:
+            return self.innermost_statement_loop(start)
+        previous, node = start, self.parents.get(start)
         while node is not None:
-            label = graph.nodes[node].label
+            label = self.graph.nodes[node].label
             if label in COMPREHENSIONS:
-                own = clauses(node)
+                own = self.clauses(node)
                 if previous in own:  # inside the iterable of one of node's clauses
                     i = own.index(previous)
                     if i > 0:
@@ -242,17 +278,7 @@ def _comprehension_loops(graph, parents, root, statement_loops):
                     # the first clause's iterable is evaluated outside the comprehension
                 else:  # in the element or an if clause: runs on every iteration
                     return own[-1]
-            elif node in cfg_nodes:
-                return innermost_statement_loop(node)
-            previous, node = node, parents.get(node)
+            elif node in self.cfg_nodes:
+                return self.innermost_statement_loop(node)
+            previous, node = node, self.parents.get(node)
         return None
-
-    loops = {}
-    for comp in (n.id for n in graph if n.label in COMPREHENSIONS and n.kind == "syntax"):
-        if _in_nested_scope(comp, parents, root, graph):
-            continue
-        outer = context(comp)
-        for clause in clauses(comp):
-            loops[clause] = ("comprehension", frozenset(), outer)
-            outer = clause
-    return loops

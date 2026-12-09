@@ -809,3 +809,118 @@ def _condition_bound(nav: _Graph, sizes: _Sizes, loop: Loop, cond: int) -> Bound
             return describe("log", limit_size, f"`{name}` doubles up to `{nav.text(limit)}`")
         return unknown(f"`{name}` changes in a way the rules do not cover")
     return unknown(f"no counter in `{nav.text(cond)}` changes in the loop")
+
+
+# --------------------------------------------------------------------------
+# Costs of built-in calls (T3.4)
+# --------------------------------------------------------------------------
+
+# Calls that go once through their argument. min and max only when given a
+# single argument: max(a, b) compares two values.
+LINEAR_CALLS = {"sum", "min", "max", "any", "all"}
+# Conversions copy their argument: list(xs), set(xs), ...
+CONVERSION_CALLS = {"list", "tuple", "set", "frozenset", "dict", "deque", "Counter", "bytes",
+                    "bytearray"}
+SORTING_CALLS = {"sorted"}
+# Methods whose cost does not depend on the receiver's type: every type that
+# has them goes through the receiver (or, for join and extend, the argument).
+LINEAR_METHODS = {"index", "count", "insert", "copy"}
+LINEAR_ARGUMENT_METHODS = {"join", "extend"}
+SORTING_METHODS = {"sort"}
+
+
+@dataclass(frozen=True)
+class CallCost:
+    """The cost of one built-in call: linear in ``size`` (a degree of n, None
+    if unknown), times log n when it sorts."""
+
+    node: int
+    line: int
+    name: str
+    loop: int | None  # header of the loop that runs the call on every iteration
+    size: Size
+    sorts: bool
+    reason: str
+
+
+def call_costs(graph: ProgramGraph, loops: list[Loop],
+               input_funcs: frozenset[str] = frozenset()) -> list[CallCost]:
+    """The built-in calls of the function whose cost grows with the input.
+
+    Calls of constant cost (``len(xs)``, ``max(a, b)``, ``sorted([3, 1, 2])``)
+    are left out. Calls whose cost depends on the receiver's type, such as
+    ``x in xs`` or ``xs.remove(x)`` (constant for a set, linear for a list),
+    are not costed yet.
+    """
+    from .loops import _in_nested_scope, _root_function, _syntax_parents, loops_running
+
+    nav = _Graph(graph)
+    sizes = _Sizes(nav, input_funcs, loops)
+    parents = _syntax_parents(graph)
+    root = _root_function(graph, parents)
+
+    found = []
+    for node in graph.find("call", "syntax"):
+        if _in_nested_scope(node.id, parents, root, graph):
+            continue
+        costed = _costed_call(nav, node.id)
+        if costed is None or _unpacked(nav, node.id):
+            continue
+        name, data, sorts = costed
+        size = sizes.of(data) if data is not None else None
+        if size == 0:
+            continue
+        what = f"`{nav.text(data)}`" if data is not None else "its argument"
+        reason = (f"{name} goes through {what}, which "
+                  + ("has an unknown size" if size is None else "grows with the input"))
+        found.append((node, name, size, sorts, reason))
+
+    placed = loops_running(graph, [node.id for node, *_ in found])
+    return [CallCost(node.id, node.line or 0, name, placed[node.id], size, sorts, reason)
+            for node, name, size, sorts, reason in found]
+
+
+def _costed_call(nav: _Graph, call: int) -> tuple[str, int | None, bool] | None:
+    """(name, the node the call goes through, whether it sorts) for a call in
+    the cost table, else None."""
+    kids = nav.kids(call)
+    if not kids:
+        return None
+    func = kids[0]
+    args_node = kids[1] if len(kids) > 1 else None
+    if args_node is not None and nav.label(args_node) == "generator_expression":
+        args = [args_node]  # sum(x for x in xs)
+    elif args_node is not None:
+        args = [a for a in nav.kids(args_node) if nav.label(a) != "keyword_argument"]
+    else:
+        args = []
+    if nav.is_token(func):
+        name = nav.label(func)
+        if name in SORTING_CALLS and args:
+            return name, args[0], True
+        if name in LINEAR_CALLS and (len(args) == 1 or (name == "sum" and args)):
+            return name, args[0], False
+        if name in CONVERSION_CALLS and len(args) == 1:
+            return name, args[0], False
+        return None
+    if nav.label(func) == "attribute":
+        parts = nav.kids(func)
+        name, receiver = nav.label(parts[-1]), parts[0]
+        if name in SORTING_METHODS:
+            return f".{name}", receiver, True
+        if name in LINEAR_METHODS:
+            return f".{name}", receiver, False
+        if name in LINEAR_ARGUMENT_METHODS and args:
+            return f".{name}", args[0], False
+    return None
+
+
+def _unpacked(nav: _Graph, call: int) -> bool:
+    """True if the call's result is unpacked into names (``a, b = list(...)``):
+    then it holds as many items as there are names, a constant."""
+    stmt = nav.parent.get(call)
+    if stmt is None or nav.label(stmt) != "assignment":
+        return False
+    kids = nav.kids(stmt)
+    return (len(kids) >= 2 and kids[-1] == call
+            and nav.label(kids[0]) in ("pattern_list", "tuple_pattern", "list_pattern"))
