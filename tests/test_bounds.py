@@ -102,6 +102,22 @@ def test_list_filled_by_a_constant_loop_stays_constant():
     ]
 
 
+def test_list_filled_in_two_nested_loops_holds_n_squared_items():
+    source = ("pairs = []\nfor a in xs:\n    for b in xs:\n        pairs.append((a, b))\n"
+              "for p in pairs:\n    print(p)")
+    assert bounds_of("def f(xs):\n" + "".join(f"    {s}\n" for s in source.split("\n"))) == [
+        "O(n)", "O(n)", "O(n^2)"
+    ]
+
+
+def test_list_filled_by_a_constant_loop_inside_a_loop_grows_once():
+    source = ("ys = []\nfor x in xs:\n    for d in range(3):\n        ys.append(x + d)\n"
+              "for y in ys:\n    print(y)")
+    assert bounds_of("def f(xs):\n" + "".join(f"    {s}\n" for s in source.split("\n"))) == [
+        "O(n)", "O(1)", "O(n)"
+    ]
+
+
 def test_dict_filled_in_a_loop_grows():
     source = "d = {}\nfor x in xs:\n    d[x] = 1\nfor k in d:\n    print(k)"
     assert bounds_of("def f(xs):\n" + "".join(f"    {s}\n" for s in source.split("\n"))) == [
@@ -195,13 +211,69 @@ def test_while_loop(body, expected):
     assert one(body) == expected
 
 
-def test_and_condition_takes_the_larger_bound():
+def test_and_condition_with_both_counters_moving_takes_the_smaller_bound():
+    # j reaches 10 after 10 iterations, whatever n is
     source = "i = j = 0\nwhile i < n and j < 10:\n    i += 1\n    j += 1"
-    assert one(source) == "O(n)"
+    assert one(source) == "O(1)"
 
 
-def test_and_condition_with_an_unknown_part():
-    assert one("i = 0\nwhile i < n and xs:\n    i += 1\n    xs.pop()") == "unknown"
+def test_and_condition_needs_one_bounded_part():
+    # the loop stops as soon as i reaches n, whatever xs holds
+    assert one("i = 0\nwhile i < n and xs:\n    i += 1\n    xs.pop()") == "O(n)"
+
+
+def test_and_condition_with_no_bounded_part_is_unknown():
+    assert one("while xs and n:\n    xs.append(xs.pop())") == "unknown"
+
+
+def test_or_condition_needs_both_parts_bounded():
+    assert one("i = 0\nwhile i < n or xs:\n    i += 1\n    xs.append(xs.pop())") == "unknown"
+    assert one("i = j = 0\nwhile i < n or j < n:\n    i += 1\n    j += 1") == "O(n)"
+
+
+@pytest.mark.parametrize(
+    "condition, update",
+    [
+        ("r - l > 1", "mid = (l + r) // 2"),
+        ("h > l + 1", "mid = l + (h - l) // 2"),
+        ("abs(r - l) > 1e-9", "mid = (l + r) / 2"),
+    ],
+)
+def test_binary_search_in_other_forms(condition, update):
+    names = sorted(set("lrh") & set(condition))
+    lo, hi = names[0], names[-1]
+    if lo == "h":
+        lo, hi = "l", "h"
+    body = (f"{lo}, {hi} = 0, n\nwhile {condition}:\n    {update}\n"
+            f"    if ok(mid):\n        {hi} = mid\n    else:\n        {lo} = mid")
+    assert one(body) == "O(log n)"
+
+
+def test_step_the_loop_never_changes():
+    assert one("lo = n\nval = int(input())\nwhile lo >= 0:\n    lo -= val") == "O(n)"
+
+
+def test_step_that_changes_in_the_loop_is_not_a_step():
+    assert one("lo = n\nval = 1\nwhile lo >= 0:\n    lo -= val\n    val -= 1") == "unknown"
+
+
+def test_geometric_growth_by_a_power():
+    # k-th digit problems: the block sizes grow ten times each round
+    body = "total, k = 9, 1\nwhile n > total:\n    total += 9 * 10 ** k * (k + 1)\n    k += 1"
+    assert one(body) == "O(log n)"
+
+
+def test_geometric_growth_by_a_multiplied_name():
+    body = "p, m = 9, 9\nwhile n > p:\n    m *= 10\n    p = p + m"
+    assert one(body) == "O(log n)"
+
+
+def test_scan_through_a_list():
+    assert one("i = 0\nwhile xs[i] != n:\n    i += 1") == "O(n)"
+
+
+def test_scan_with_a_list_that_changes_is_unknown():
+    assert one("i = 0\nwhile xs[i] != n:\n    i += 1\n    xs.append(i)") == "unknown"
 
 
 def test_binary_search():
@@ -233,7 +305,7 @@ def test_binary_search_with_shift_and_hi_equals_mid():
 @pytest.mark.parametrize(
     "body",
     [
-        "while xs:\n    xs.pop()",  # a work list
+        "while xs:\n    x = xs.pop()\n    xs.extend(f(x))",  # a work list that grows
         "while True:\n    n -= 1\n    if n < 0:\n        break",
         "i = 0\nwhile i < n:\n    i += 1\n    if i == 5:\n        i = 0",  # reset
         "i = 0\nwhile i < n:\n    print(i)",  # never changes
@@ -293,3 +365,63 @@ def test_codecomplex_bounds_run_everywhere():
             assert set(bounds) == {lp.header for lp in loops}
             loops_seen += len(loops)
     assert loops_seen > 10_000
+
+
+# --- input aliases, pow and itertools -------------------------------------------------
+
+
+def test_input_aliases_at_module_level():
+    source = ("import sys\nI = lambda: map(int, input().split())\nrl = sys.stdin.readline\n"
+              "n, = I(); ii = lambda: int(rl())\nx = 5\n")
+    assert input_functions(source) == {"I", "rl", "ii"}
+
+
+def test_pow_with_a_constant_exponent():
+    assert one("for i in range(pow(n, 2)):\n    print(i)") == "O(n^2)"
+
+
+def test_pow_with_a_modulus_is_smaller_than_the_modulus():
+    assert one("for i in range(pow(n, n, 7)):\n    print(i)") == "O(1)"
+
+
+@pytest.mark.parametrize(
+    "iterable, expected",
+    [
+        ("combinations(xs, 2)", "O(n^2)"),
+        ("itertools.combinations(xs, 3)", "O(n^3)"),
+        ("combinations(xs, n)", "O(2^n)"),
+        ("permutations(xs)", "O(2^n)"),
+        ("product(xs, repeat=2)", "O(n^2)"),
+        ("product('ab', repeat=n)", "O(2^n)"),
+        ("combinations([1, 2, 3], 2)", "O(1)"),
+    ],
+)
+def test_itertools_sizes(iterable, expected):
+    assert one(f"for c in {iterable}:\n    print(c)") == expected
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("h = list(xs)\nwhile h:\n    print(heappop(h))", "O(n)"),
+        ("q = list(xs)\nwhile len(q) > 0:\n    x = q.pop()", "O(n)"),
+        ("q = deque(xs)\nwhile q:\n    x = q.popleft()\n    q.append(x)", "unknown"),
+        ("q = list(xs)\nwhile q:\n    if n:\n        q.pop()", "unknown"),
+        ("h = list(xs)\nwhile h:\n    x = heappop(h)\n    heappush(h, x - 1)", "unknown"),
+        ("q = [1, 2, 3]\nwhile q:\n    q.pop()", "O(1)"),
+    ],
+)
+def test_loop_that_empties_a_container(body, expected):
+    assert one(body) == expected
+
+
+def test_and_condition_takes_the_part_that_always_moves():
+    # CodeComplex program 1870: i reaches 26 at the latest
+    body = "i = cnt = 0\nwhile i < 26 and cnt < n:\n    if xs[i]:\n        cnt += 1\n    i += 1"
+    assert one(body) == "O(1)"
+
+
+def test_merge_loop_takes_the_larger_part():
+    body = ("i = j = 0\nwhile i < len(xs) and j < n:\n    if xs[i] < j:\n        i += 1\n"
+            "    else:\n        j += 1")
+    assert one(body) == "O(n)"

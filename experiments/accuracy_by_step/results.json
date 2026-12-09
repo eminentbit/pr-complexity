@@ -1,314 +1,314 @@
 {
   "1 loops only (T3.3)": {
     "all": {
-      "accuracy": 35.1,
-      "coverage": 79.1,
-      "when answered": 44.4
+      "accuracy": 37.3,
+      "coverage": 84.2,
+      "when answered": 44.3
     },
     "label O(1)": {
-      "accuracy": 69.8,
-      "coverage": 91.1,
-      "when answered": 76.6
+      "accuracy": 69.3,
+      "coverage": 92.2,
+      "when answered": 75.1
     },
     "label O(log n)": {
-      "accuracy": 11.6,
-      "coverage": 68.6,
-      "when answered": 16.9
+      "accuracy": 17.0,
+      "coverage": 78.2,
+      "when answered": 21.8
     },
     "label O(n log n)": {
-      "accuracy": 0.2,
-      "coverage": 77.5,
-      "when answered": 0.2
+      "accuracy": 0.6,
+      "coverage": 84.6,
+      "when answered": 0.7
     },
     "label O(n)": {
-      "accuracy": 58.5,
-      "coverage": 82.5,
-      "when answered": 70.9
+      "accuracy": 58.8,
+      "coverage": 84.7,
+      "when answered": 69.4
     },
     "label O(n^2)": {
-      "accuracy": 48.8,
-      "coverage": 81.8,
-      "when answered": 59.6
+      "accuracy": 52.4,
+      "coverage": 87.0,
+      "when answered": 60.2
     },
     "label O(n^3)": {
-      "accuracy": 33.9,
-      "coverage": 77.1,
-      "when answered": 44.0
+      "accuracy": 34.7,
+      "coverage": 80.4,
+      "when answered": 43.2
     },
     "label exponential": {
-      "accuracy": 11.8,
-      "coverage": 70.4,
-      "when answered": 16.8
+      "accuracy": 19.4,
+      "coverage": 79.1,
+      "when answered": 24.6
     },
     "no functions": {
-      "accuracy": 44.0,
-      "coverage": 77.2,
-      "when answered": 57.0
+      "accuracy": 46.6,
+      "coverage": 83.5,
+      "when answered": 55.9
     },
     "with functions": {
-      "accuracy": 21.4,
-      "coverage": 82.0,
-      "when answered": 26.0
+      "accuracy": 22.9,
+      "coverage": 85.4,
+      "when answered": 26.9
     }
   },
   "2 + built-in calls (T3.4)": {
     "all": {
-      "accuracy": 39.3,
-      "coverage": 77.4,
-      "when answered": 50.7
+      "accuracy": 43.0,
+      "coverage": 83.1,
+      "when answered": 51.7
     },
     "label O(1)": {
       "accuracy": 65.7,
-      "coverage": 91.0,
-      "when answered": 72.2
+      "coverage": 92.2,
+      "when answered": 71.2
     },
     "label O(log n)": {
-      "accuracy": 11.2,
-      "coverage": 68.4,
-      "when answered": 16.3
+      "accuracy": 16.7,
+      "coverage": 78.0,
+      "when answered": 21.4
     },
     "label O(n log n)": {
-      "accuracy": 34.5,
-      "coverage": 75.7,
-      "when answered": 45.5
+      "accuracy": 37.0,
+      "coverage": 82.8,
+      "when answered": 44.7
     },
     "label O(n)": {
-      "accuracy": 56.0,
-      "coverage": 81.5,
-      "when answered": 68.8
-    },
-    "label O(n^2)": {
-      "accuracy": 50.3,
-      "coverage": 79.2,
-      "when answered": 63.5
-    },
-    "label O(n^3)": {
-      "accuracy": 33.5,
-      "coverage": 74.1,
-      "when answered": 45.2
-    },
-    "label exponential": {
-      "accuracy": 8.1,
-      "coverage": 66.1,
-      "when answered": 12.2
-    },
-    "no functions": {
-      "accuracy": 49.7,
-      "coverage": 75.6,
+      "accuracy": 55.1,
+      "coverage": 84.0,
       "when answered": 65.7
     },
+    "label O(n^2)": {
+      "accuracy": 57.0,
+      "coverage": 85.3,
+      "when answered": 66.8
+    },
+    "label O(n^3)": {
+      "accuracy": 38.5,
+      "coverage": 78.1,
+      "when answered": 49.3
+    },
+    "label exponential": {
+      "accuracy": 18.7,
+      "coverage": 78.0,
+      "when answered": 24.0
+    },
+    "no functions": {
+      "accuracy": 54.7,
+      "coverage": 82.7,
+      "when answered": 66.1
+    },
     "with functions": {
-      "accuracy": 23.3,
-      "coverage": 80.3,
-      "when answered": 29.0
+      "accuracy": 24.9,
+      "coverage": 83.9,
+      "when answered": 29.7
     }
   },
   "3 + reading input not costed": {
     "all": {
-      "accuracy": 39.5,
-      "coverage": 77.4,
-      "when answered": 51.0
+      "accuracy": 43.2,
+      "coverage": 83.1,
+      "when answered": 51.9
     },
     "label O(1)": {
-      "accuracy": 67.1,
-      "coverage": 91.0,
-      "when answered": 73.7
+      "accuracy": 66.9,
+      "coverage": 92.2,
+      "when answered": 72.6
     },
     "label O(log n)": {
-      "accuracy": 11.4,
-      "coverage": 68.4,
-      "when answered": 16.6
+      "accuracy": 16.9,
+      "coverage": 78.0,
+      "when answered": 21.6
     },
     "label O(n log n)": {
-      "accuracy": 36.4,
-      "coverage": 75.7,
-      "when answered": 48.0
+      "accuracy": 39.2,
+      "coverage": 82.8,
+      "when answered": 47.3
     },
     "label O(n)": {
-      "accuracy": 55.7,
-      "coverage": 81.5,
-      "when answered": 68.4
+      "accuracy": 54.9,
+      "coverage": 84.0,
+      "when answered": 65.3
     },
     "label O(n^2)": {
-      "accuracy": 48.2,
-      "coverage": 79.2,
-      "when answered": 60.9
+      "accuracy": 54.5,
+      "coverage": 85.3,
+      "when answered": 63.9
     },
     "label O(n^3)": {
-      "accuracy": 33.5,
-      "coverage": 74.1,
-      "when answered": 45.2
+      "accuracy": 38.5,
+      "coverage": 78.1,
+      "when answered": 49.3
     },
     "label exponential": {
-      "accuracy": 8.1,
-      "coverage": 66.1,
-      "when answered": 12.2
+      "accuracy": 18.7,
+      "coverage": 78.0,
+      "when answered": 24.0
     },
     "no functions": {
-      "accuracy": 50.5,
-      "coverage": 75.6,
-      "when answered": 66.8
+      "accuracy": 55.4,
+      "coverage": 82.7,
+      "when answered": 67.0
     },
     "with functions": {
-      "accuracy": 22.5,
-      "coverage": 80.3,
-      "when answered": 28.1
+      "accuracy": 24.2,
+      "coverage": 83.9,
+      "when answered": 28.9
     }
   },
   "4 + own functions, globals, return values": {
     "all": {
-      "accuracy": 42.4,
-      "coverage": 67.8,
-      "when answered": 62.6
+      "accuracy": 46.8,
+      "coverage": 74.6,
+      "when answered": 62.7
     },
     "label O(1)": {
-      "accuracy": 61.4,
-      "coverage": 86.7,
-      "when answered": 70.8
+      "accuracy": 61.2,
+      "coverage": 88.1,
+      "when answered": 69.5
     },
     "label O(log n)": {
-      "accuracy": 15.7,
-      "coverage": 57.0,
-      "when answered": 27.6
+      "accuracy": 24.1,
+      "coverage": 71.4,
+      "when answered": 33.7
     },
     "label O(n log n)": {
-      "accuracy": 40.6,
-      "coverage": 71.0,
-      "when answered": 57.2
+      "accuracy": 43.6,
+      "coverage": 78.9,
+      "when answered": 55.3
     },
     "label O(n)": {
-      "accuracy": 60.1,
-      "coverage": 75.0,
-      "when answered": 80.2
+      "accuracy": 59.9,
+      "coverage": 79.6,
+      "when answered": 75.2
     },
     "label O(n^2)": {
-      "accuracy": 55.6,
-      "coverage": 72.7,
-      "when answered": 76.6
+      "accuracy": 62.7,
+      "coverage": 79.3,
+      "when answered": 79.0
     },
     "label O(n^3)": {
-      "accuracy": 37.9,
-      "coverage": 51.4,
-      "when answered": 73.8
+      "accuracy": 43.8,
+      "coverage": 55.8,
+      "when answered": 78.5
     },
     "label exponential": {
-      "accuracy": 10.2,
-      "coverage": 48.6,
-      "when answered": 21.0
+      "accuracy": 20.9,
+      "coverage": 59.5,
+      "when answered": 35.1
     },
     "no functions": {
-      "accuracy": 50.5,
-      "coverage": 75.6,
-      "when answered": 66.8
+      "accuracy": 55.4,
+      "coverage": 82.7,
+      "when answered": 67.0
     },
     "with functions": {
-      "accuracy": 29.9,
-      "coverage": 55.6,
-      "when answered": 53.8
+      "accuracy": 33.4,
+      "coverage": 62.2,
+      "when answered": 53.7
     }
   },
   "4, without conversions": {
     "all": {
-      "accuracy": 42.5,
-      "coverage": 68.0,
-      "when answered": 62.6
+      "accuracy": 47.0,
+      "coverage": 74.8,
+      "when answered": 62.7
     },
     "label O(1)": {
-      "accuracy": 61.4,
-      "coverage": 86.9,
-      "when answered": 70.7
+      "accuracy": 61.2,
+      "coverage": 88.3,
+      "when answered": 69.4
     },
     "label O(log n)": {
-      "accuracy": 15.7,
-      "coverage": 57.0,
-      "when answered": 27.6
+      "accuracy": 24.2,
+      "coverage": 71.4,
+      "when answered": 34.0
     },
     "label O(n log n)": {
-      "accuracy": 40.8,
-      "coverage": 71.2,
-      "when answered": 57.3
+      "accuracy": 44.1,
+      "coverage": 79.2,
+      "when answered": 55.7
     },
     "label O(n)": {
-      "accuracy": 60.0,
-      "coverage": 75.1,
-      "when answered": 79.8
+      "accuracy": 59.7,
+      "coverage": 79.7,
+      "when answered": 74.9
     },
     "label O(n^2)": {
-      "accuracy": 56.6,
-      "coverage": 73.6,
-      "when answered": 76.9
+      "accuracy": 63.7,
+      "coverage": 80.1,
+      "when answered": 79.5
     },
     "label O(n^3)": {
-      "accuracy": 37.9,
-      "coverage": 51.6,
-      "when answered": 73.5
+      "accuracy": 43.6,
+      "coverage": 55.8,
+      "when answered": 78.1
     },
     "label exponential": {
-      "accuracy": 10.2,
-      "coverage": 48.6,
-      "when answered": 21.0
+      "accuracy": 20.9,
+      "coverage": 59.5,
+      "when answered": 35.1
     },
     "no functions": {
-      "accuracy": 50.6,
-      "coverage": 75.8,
-      "when answered": 66.7
+      "accuracy": 55.5,
+      "coverage": 82.7,
+      "when answered": 67.0
     },
     "with functions": {
-      "accuracy": 30.1,
-      "coverage": 55.9,
-      "when answered": 53.9
+      "accuracy": 33.8,
+      "coverage": 62.6,
+      "when answered": 54.0
     }
   },
   "4, sorting only": {
     "all": {
-      "accuracy": 43.3,
-      "coverage": 69.1,
-      "when answered": 62.7
+      "accuracy": 47.3,
+      "coverage": 75.3,
+      "when answered": 62.8
     },
     "label O(1)": {
-      "accuracy": 63.0,
-      "coverage": 86.9,
-      "when answered": 72.5
+      "accuracy": 62.3,
+      "coverage": 88.3,
+      "when answered": 70.6
     },
     "label O(log n)": {
-      "accuracy": 16.7,
-      "coverage": 57.2,
-      "when answered": 29.1
+      "accuracy": 25.4,
+      "coverage": 71.8,
+      "when answered": 35.4
     },
     "label O(n log n)": {
-      "accuracy": 41.3,
-      "coverage": 71.8,
-      "when answered": 57.5
+      "accuracy": 44.6,
+      "coverage": 79.8,
+      "when answered": 55.8
     },
     "label O(n)": {
-      "accuracy": 59.1,
-      "coverage": 75.7,
-      "when answered": 78.1
+      "accuracy": 59.9,
+      "coverage": 80.3,
+      "when answered": 74.5
     },
     "label O(n^2)": {
-      "accuracy": 56.4,
-      "coverage": 75.1,
-      "when answered": 75.1
+      "accuracy": 63.7,
+      "coverage": 80.7,
+      "when answered": 78.9
     },
     "label O(n^3)": {
-      "accuracy": 38.9,
-      "coverage": 53.9,
-      "when answered": 72.3
+      "accuracy": 43.2,
+      "coverage": 57.1,
+      "when answered": 75.6
     },
     "label exponential": {
-      "accuracy": 13.7,
-      "coverage": 52.1,
-      "when answered": 26.4
+      "accuracy": 20.9,
+      "coverage": 59.5,
+      "when answered": 35.1
     },
     "no functions": {
-      "accuracy": 51.8,
-      "coverage": 77.1,
-      "when answered": 67.2
+      "accuracy": 56.1,
+      "coverage": 83.1,
+      "when answered": 67.5
     },
     "with functions": {
-      "accuracy": 30.2,
-      "coverage": 56.7,
-      "when answered": 53.3
+      "accuracy": 33.8,
+      "coverage": 63.3,
+      "when answered": 53.4
     }
   }
 }

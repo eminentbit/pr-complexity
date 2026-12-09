@@ -13,7 +13,7 @@ def calls(body, params="xs, n"):
     graph = build_graph(f"def f({params}):\n{lines}")
     loops = find_loops(graph)
     where = {lp.header: f"{lp.kind}@{lp.line}" for lp in loops}
-    return [(c.name, c.size, c.sorts, where.get(c.loop)) for c in call_costs(graph, loops)]
+    return [(c.name, c.size, c.kind == "sort", where.get(c.loop)) for c in call_costs(graph, loops)]
 
 
 def complexity(body, params="xs, n"):
@@ -137,3 +137,23 @@ def test_explanation_names_the_call():
 def test_costs_can_be_left_out():
     graph = build_graph("def f(xs):\n    return sorted(xs)\n")
     assert analyse(graph, builtin_costs=False).complexity == "O(1)"
+
+
+def test_item_assignment_keeps_the_size_of_the_list():
+    # CodeComplex program 2350: b[i] = 2 changes an item, not the list
+    body = "b = list(xs)\nb[b.index(n)] = 2\nreturn sorted(b)"
+    assert complexity(body) == "O(n log n)"
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("i = bisect_left(xs, n)", "O(log n)"),
+        ("for x in xs:\n    i = bisect.bisect_right(xs, x)", "O(n log n)"),
+        ("h = []\nfor x in xs:\n    heappush(h, x)", "O(n log n)"),
+        ("h = list(xs)\nheapq.heapify(h)\nwhile h:\n    print(heapq.heappop(h))", "unknown"),
+        ("for x in xs:\n    insort(xs, x)", "O(n^2)"),
+    ],
+)
+def test_bisect_and_heapq(body, expected):
+    assert complexity(body) == expected

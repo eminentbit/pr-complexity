@@ -210,7 +210,9 @@ def call_cost(call: CallCost) -> Cost | None:
         return None
     if call.size >= EXP:
         return Cost(exponential=True)
-    return Cost(degree=call.size, logs=1 if call.sorts else 0)
+    if call.kind == "log":
+        return Cost(logs=1)
+    return Cost(degree=call.size, logs=1 if call.kind == "sort" else 0)
 
 
 def estimate_complexity(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset()) -> str:
@@ -232,11 +234,15 @@ def _recursive_call_line(graph: ProgramGraph) -> int | None:
     children: dict[int, list[int]] = {}
     for child, parent in parents.items():
         children.setdefault(parent, []).append(child)
+    # the function's name: the first token after `def` (a comment in the body
+    # can also be a child of the definition, so order by line, then column)
     name_tokens = [c for c in children.get(root, []) if graph.nodes[c].kind == "token"
-                   and graph.nodes[c].label not in ("def", "async", "(", ")", ":")]
+                   and graph.nodes[c].label not in ("def", "async", "(", ")", ":")
+                   and not graph.nodes[c].label.startswith("#")]
     if not name_tokens:
         return None
-    name = graph.nodes[min(name_tokens, key=lambda c: graph.nodes[c].column or 0)].label
+    name = graph.nodes[min(name_tokens, key=lambda c: (graph.nodes[c].line or 0,
+                                                       graph.nodes[c].column or 0))].label
     if name == "__module__":
         return None
     for call in graph.find("call", "syntax"):

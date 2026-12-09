@@ -58,7 +58,8 @@ def test_four_nested_loops_have_no_class():
 
 def test_one_unknown_loop_makes_the_function_unknown():
     estimate = analyse(build_graph(
-        "def f(xs, q):\n    for x in xs:\n        print(x)\n    while q:\n        q.pop()\n"
+        "def f(xs, q):\n    for x in xs:\n        print(x)\n"
+        "    while q:\n        q.append(q.pop())\n"
     ))
     assert estimate.complexity == "unknown"
     assert estimate.reason.startswith("line 4:")
@@ -139,3 +140,9 @@ def test_retry_loop_inside_a_loop_counts_once_per_item():
 def test_while_true_without_try_is_not_a_retry_loop():
     source = "def f(n):\n    while True:\n        n -= 1\n        if n < 0:\n            break\n"
     assert estimate_complexity(build_graph(source)) == "unknown"
+
+
+def test_recursion_found_when_the_body_starts_with_a_comment():
+    # a comment at the name's column once made the name ambiguous (CodeComplex 4530)
+    source = ("def go(k):\n    # a comment\n    if k:\n        go(k - 1)\n")
+    assert analyse(build_graph(source)).reason == "recursive call at line 4, not estimated (D2)"
