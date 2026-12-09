@@ -56,3 +56,7 @@ So the default keeps every call whose cost is certain from the code, and
 this table records what that costs in dataset accuracy.
 
 Before the unpacking rule, the full table scored 38.6%.
+
+These figures are for the top-level code alone, as of T3.4. For the
+analysis with later parts added (input reading, own functions), see
+`experiments/accuracy_by_step/`.

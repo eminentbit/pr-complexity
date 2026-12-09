@@ -12,35 +12,30 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from .analysis import COMPLEXITY_CLASSES, estimate_complexity
-from .bounds import input_functions
+from .analysis import COMPLEXITY_CLASSES
 from .datasets.codecomplex import Program
-from .graphs import GraphBuildError, build_graph, wrap_module
+from .program import analyse_program
 
 UNKNOWN = "unknown"
 GROUPS = ("no functions", "with functions")
 
 
 def predict_program(source: str) -> str:
-    """Predicted class of a whole program: the class of its top-level code.
+    """Predicted class of a whole program: the class of its top-level code,
+    with calls to the program's own functions costed (see program.py).
 
-    How a call to one of the program's own functions is costed is up to
-    estimate_complexity; until it handles calls, programs with functions
-    will mostly be "unknown". Returns "unknown" if no graph can be built or
-    the analysis is not implemented yet.
+    Returns "unknown" if no graph can be built.
     """
     try:
-        graph = build_graph(wrap_module(source))
-    except GraphBuildError:
-        return UNKNOWN
-    try:
-        predicted = estimate_complexity(graph, input_functions(source))
+        top = analyse_program(source).top_level
     except NotImplementedError:
         return UNKNOWN
-    if predicted not in COMPLEXITY_CLASSES:
-        raise ValueError(f"estimate_complexity returned {predicted!r}, "
+    if top is None:
+        return UNKNOWN
+    if top.complexity not in COMPLEXITY_CLASSES:
+        raise ValueError(f"the analysis returned {top.complexity!r}, "
                          f"expected one of {COMPLEXITY_CLASSES}")
-    return predicted
+    return top.complexity
 
 
 @dataclass(frozen=True)

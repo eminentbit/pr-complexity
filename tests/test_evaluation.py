@@ -1,40 +1,36 @@
 import pytest
 
 from pr_complexity import evaluation
+from pr_complexity.analysis import Estimate
 from pr_complexity.evaluation import Prediction, predict_program, summarise
+from pr_complexity.program import ProgramEstimate
 
 SCRIPT = "n = int(input())\nfor i in range(n):\n    print(i)\n"
 
 
-def test_unknown_while_analysis_is_not_implemented(monkeypatch):
-    def not_yet(graph, input_funcs=frozenset()):
-        raise NotImplementedError
-
-    monkeypatch.setattr(evaluation, "estimate_complexity", not_yet)
-    assert predict_program(SCRIPT) == "unknown"
-
-
-def test_prediction_comes_from_the_wrapped_module(monkeypatch):
-    seen = []
-
-    def fake(graph, input_funcs=frozenset()):
-        seen.append(graph)
-        return "O(n)"
-
-    monkeypatch.setattr(evaluation, "estimate_complexity", fake)
+def test_prediction_is_the_class_of_the_top_level_code():
     assert predict_program(SCRIPT) == "O(n)"
-    (graph,) = seen
-    assert graph.find("for_statement", kind="syntax")
+
+
+def test_calls_to_own_functions_are_costed():
+    source = (
+        "def count(xs, v):\n"
+        "    return sum(1 for x in xs if x == v)\n"
+        "a = list(map(int, input().split()))\n"
+        "for v in a:\n"
+        "    print(count(a, v))\n"
+    )
+    assert predict_program(source) == "O(n^2)"
 
 
 def test_invalid_class_is_an_error(monkeypatch):
-    monkeypatch.setattr(evaluation, "estimate_complexity", lambda graph, *_: "O(n!)")
+    fake = ProgramEstimate(Estimate("O(n!)", "made up"), {})
+    monkeypatch.setattr(evaluation, "analyse_program", lambda source: fake)
     with pytest.raises(ValueError, match="O\\(n!\\)"):
         predict_program(SCRIPT)
 
 
-def test_syntax_error_is_unknown(monkeypatch):
-    monkeypatch.setattr(evaluation, "estimate_complexity", lambda graph, *_: "O(1)")
+def test_syntax_error_is_unknown():
     assert predict_program("for i in range(:\n") == "unknown"
 
 

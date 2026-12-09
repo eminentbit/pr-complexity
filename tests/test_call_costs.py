@@ -58,8 +58,30 @@ def test_calls_not_costed(body):
     assert calls(body) == []
 
 
-def test_input_line_counts_as_n():
-    assert calls("a = list(map(int, input().split()))", params="") == [("list", 1, False, None)]
+@pytest.mark.parametrize(
+    "body",
+    [
+        "a = list(map(int, input().split()))",
+        "s = sum(map(int, input().split()))",
+        "import sys\na = list(sys.stdin.readline().split())",
+        "rd = lambda: map(int, input().split())\na = list(rd())",
+    ],
+)
+def test_passes_over_input_as_it_is_read_are_not_costed(body):
+    # n measures the whole input, so reading it is not costed line by line
+    assert calls(body, params="") == []
+
+
+def test_sorting_input_as_it_is_read_is_costed():
+    assert calls("a = sorted(map(int, input().split()))", params="") == [
+        ("sorted", 1, True, None)
+    ]
+
+
+def test_input_once_read_is_costed_when_used():
+    assert calls("a = list(map(int, input().split()))\nb = list(a)", params="") == [
+        ("list", 1, False, None)
+    ]
 
 
 # --- which loop runs a call -----------------------------------------------------------

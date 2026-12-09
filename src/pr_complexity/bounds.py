@@ -26,7 +26,8 @@ reset inside the loop, or a counter that never changes, is unknown.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from .graphs import ProgramGraph, split_functions
 from .loops import Loop
@@ -74,6 +75,24 @@ def unknown(reason: str) -> Bound:
 # exponentially, e.g. 1 << n.
 Size = int | None
 EXP = 1000
+
+
+
+@dataclass(frozen=True)
+class Environment:
+    """What one function can see of the rest of its file.
+
+    ``returns``: size of the value each of the file's own functions returns
+    (by name); ``globals``: size of each name assigned in the file's
+    top-level code. A name read but not assigned in the function is looked
+    up in ``globals``; anything not there stays unknown.
+    """
+
+    returns: Mapping[str, Size] = field(default_factory=dict)
+    globals: Mapping[str, Size] = field(default_factory=dict)
+
+
+NO_ENVIRONMENT = Environment()
 
 INPUT_CALLS = {"input", "raw_input", "readline", "read", "readlines"}
 READS_INPUT = re.compile(r"\b(input|raw_input|readline|readlines|stdin)\b")
@@ -179,8 +198,9 @@ def input_functions(source: str) -> frozenset[str]:
 
 class _Sizes:
     def __init__(self, nav: _Graph, input_funcs: frozenset[str] = frozenset(),
-                 loops: list[Loop] | None = None):
+                 loops: list[Loop] | None = None, env: Environment = NO_ENVIRONMENT):
         self.input_funcs = input_funcs
+        self.env = env
         self.statement_loops = [lp for lp in (loops or []) if lp.kind in ("for", "while")]
         self.nav = nav
         self.cache: dict[int, Size] = {}
@@ -274,6 +294,8 @@ class _Sizes:
             return None
         if name in INPUT_CALLS or name in self.input_funcs:
             return 1
+        if receiver is None and name in self.env.returns:
+            return self.env.returns[name]
         if name in SQRT_CALLS:
             return None
         if name == "range":
@@ -346,8 +368,12 @@ class _Sizes:
             size: Size = 1
         elif not writes:
             # a write with nothing before it (e.g. a loop target) has its own value;
-            # a read with no definition (an import, a global) cannot be told
-            size = self.definition(token) if _is_write(nav, token) else None
+            # a read with no definition is a global: known only if the file's
+            # top-level code assigns it (imports and builtins stay unknown)
+            if _is_write(nav, token):
+                size = self.definition(token)
+            else:
+                size = self.env.globals.get(nav.label(token))
         else:
             size = _max(*(self.definition(w) for w in writes)) if writes else None
         self.active.discard(token)
@@ -543,14 +569,16 @@ def _is_range(nav: _Graph, node: int) -> bool:
 
 
 def loop_bounds(graph: ProgramGraph, loops: list[Loop],
-                input_funcs: frozenset[str] = frozenset()) -> dict[int, Bound]:
+                input_funcs: frozenset[str] = frozenset(),
+                env: Environment = NO_ENVIRONMENT) -> dict[int, Bound]:
     """Bound of every loop, keyed by the loop's header node id.
 
     ``input_funcs`` names functions of the same file that read input (see
-    :func:`input_functions`).
+    :func:`input_functions`); ``env`` gives the sizes of the file's globals
+    and of what its functions return.
     """
     nav = _Graph(graph)
-    sizes = _Sizes(nav, input_funcs, loops)
+    sizes = _Sizes(nav, input_funcs, loops, env)
     return {loop.header: _bound(nav, sizes, loop) for loop in loops}
 
 
@@ -844,18 +872,21 @@ class CallCost:
 
 
 def call_costs(graph: ProgramGraph, loops: list[Loop],
-               input_funcs: frozenset[str] = frozenset()) -> list[CallCost]:
+               input_funcs: frozenset[str] = frozenset(),
+               env: Environment = NO_ENVIRONMENT) -> list[CallCost]:
     """The built-in calls of the function whose cost grows with the input.
 
     Calls of constant cost (``len(xs)``, ``max(a, b)``, ``sorted([3, 1, 2])``)
-    are left out. Calls whose cost depends on the receiver's type, such as
-    ``x in xs`` or ``xs.remove(x)`` (constant for a set, linear for a list),
-    are not costed yet.
+    are left out, and so are linear passes over input as it is read
+    (``list(map(int, input().split()))``): n measures the whole input.
+    Calls whose cost depends on the receiver's type, such as ``x in xs`` or
+    ``xs.remove(x)`` (constant for a set, linear for a list), are not
+    costed yet.
     """
     from .loops import _in_nested_scope, _root_function, _syntax_parents, loops_running
 
     nav = _Graph(graph)
-    sizes = _Sizes(nav, input_funcs, loops)
+    sizes = _Sizes(nav, input_funcs, loops, env)
     parents = _syntax_parents(graph)
     root = _root_function(graph, parents)
 
@@ -867,6 +898,8 @@ def call_costs(graph: ProgramGraph, loops: list[Loop],
         if costed is None or _unpacked(nav, node.id):
             continue
         name, data, sorts = costed
+        if data is not None and not sorts and _reads_input(nav, sizes, data):
+            continue  # converting a line as it is read: part of reading the input
         size = sizes.of(data) if data is not None else None
         if size == 0:
             continue
@@ -915,6 +948,30 @@ def _costed_call(nav: _Graph, call: int) -> tuple[str, int | None, bool] | None:
     return None
 
 
+def _reads_input(nav: _Graph, sizes: _Sizes, node: int) -> bool:
+    """True if the expression reads input itself (``map(int, input().split())``).
+
+    Reading the input is not costed anywhere: n measures the whole input,
+    so a linear pass over a line as it is read is part of reading it.
+    Sorting what is read is still costed.
+    """
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if nav.label(n) == "call":
+            func = nav.kids(n)[0] if nav.kids(n) else None
+            if func is not None and nav.is_token(func):
+                name = nav.label(func)
+                if (name in INPUT_CALLS or name in sizes.input_funcs
+                        or sizes.resolve_alias(func) == "<input>"):
+                    return True
+            elif func is not None and nav.label(func) == "attribute":
+                if nav.label(nav.kids(func)[-1]) in INPUT_CALLS:  # sys.stdin.readline()
+                    return True
+        stack.extend(nav.children.get(n, []))
+    return False
+
+
 def _unpacked(nav: _Graph, call: int) -> bool:
     """True if the call's result is unpacked into names (``a, b = list(...)``):
     then it holds as many items as there are names, a constant."""
@@ -924,3 +981,47 @@ def _unpacked(nav: _Graph, call: int) -> bool:
     kids = nav.kids(stmt)
     return (len(kids) >= 2 and kids[-1] == call
             and nav.label(kids[0]) in ("pattern_list", "tuple_pattern", "list_pattern"))
+
+
+# --------------------------------------------------------------------------
+# Summaries passed between a file's functions
+# --------------------------------------------------------------------------
+
+
+def return_size(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
+                env: Environment = NO_ENVIRONMENT) -> Size:
+    """Size of the value the function returns: the largest of its return
+    statements (0 if it returns nothing). Unknown for generators."""
+    from .loops import _in_nested_scope, _root_function, _syntax_parents, find_loops
+
+    nav = _Graph(graph)
+    parents = _syntax_parents(graph)
+    root = _root_function(graph, parents)
+    sizes = _Sizes(nav, input_funcs, find_loops(graph), env)
+    values = []
+    for node in graph.nodes.values():
+        if node.kind != "syntax" or node.label not in ("return_statement", "yield"):
+            continue
+        if _in_nested_scope(node.id, parents, root, graph):
+            continue
+        if node.label == "yield":
+            return None
+        kids = nav.kids(node.id)
+        values.append(sizes.of(kids[1]) if len(kids) > 1 else 0)
+    return _max(*values)
+
+
+def global_sizes(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
+                 env: Environment = NO_ENVIRONMENT) -> dict[str, Size]:
+    """Size of each name the function assigns: the largest of its
+    assignments. Used on a file's wrapped top-level code, whose names are
+    the globals its functions read."""
+    from .loops import find_loops
+
+    nav = _Graph(graph)
+    sizes = _Sizes(nav, input_funcs, find_loops(graph), env)
+    found: dict[str, list[Size]] = {}
+    for node in graph.nodes.values():
+        if node.kind == "token" and NAME.match(node.label) and _is_write(nav, node.id):
+            found.setdefault(node.label, []).append(sizes.definition(node.id))
+    return {name: _max(*values) for name, values in found.items()}

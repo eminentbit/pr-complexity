@@ -3,7 +3,8 @@
     pr-complexity functions FILE              list the functions in a file
     pr-complexity graph FILE [--function F]   summarise a function's program graph
                              [--dot OUT.dot]  and optionally export it
-    pr-complexity loops FILE [--function F]   each function's class, loops and their bounds
+    pr-complexity loops FILE [--function F]   each function's class, loops and their bounds,
+                                              with calls between the file's functions costed
     pr-complexity codecomplex-stats [--data FILE] [--split S]
                                               count programs and graph failures
                                               in the CodeComplex dataset
@@ -16,12 +17,10 @@ from __future__ import annotations
 
 import argparse
 import csv
-import re
 import sys
 from pathlib import Path
 
-from .analysis import COMPLEXITY_CLASSES, analyse
-from .bounds import input_functions, loop_bounds
+from .analysis import COMPLEXITY_CLASSES
 from .datasets.codecomplex import (
     DEFAULT_PATH,
     LABELS,
@@ -39,7 +38,7 @@ from .graphs import (
     build_graph,
     split_functions,
 )
-from .loops import find_loops
+from .program import analyse_program
 
 
 def _cmd_functions(args: argparse.Namespace) -> int:
@@ -82,33 +81,26 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 def _cmd_loops(args: argparse.Namespace) -> int:
     source = Path(args.file).read_text(encoding="utf-8")
-    helpers = input_functions(source)
-    functions = split_functions(source)
+    program = analyse_program(source)
+    estimates = list(program.functions.items())
+    if program.top_level is not None:
+        estimates.append(("<top level>", program.top_level))
     if args.function:
-        functions = [f for f in functions if f.name == args.function]
-        if not functions:
+        estimates = [(name, e) for name, e in estimates if name == args.function]
+        if not estimates:
             print(f"error: no function named {args.function!r}", file=sys.stderr)
             return 2
-    for fn in functions:
-        try:
-            graph = build_graph(fn.source)
-        except GraphBuildError as exc:
-            print(f"{fn.name}: {exc}")
-            continue
-        estimate = analyse(graph, helpers)
-        loops, bounds = estimate.loops or find_loops(graph), estimate.bounds
-        if not bounds:
-            bounds = loop_bounds(graph, loops, helpers)
-        offset = fn.start_line - 1
-        reason = re.sub(r"line (\d+)",
-                        lambda m, k=offset: f"line {int(m.group(1)) + k}", estimate.reason)
-        print(f"{fn.name}: {estimate.complexity}, {len(loops)} loop(s)")
-        print(f"  why: {reason}")
+    for name, estimate in estimates:
+        loops = estimate.loops
+        if name == "<top level>" and not loops and estimate.complexity == "O(1)":
+            continue  # nothing worth showing
+        print(f"{name}: {estimate.complexity}, {len(loops)} loop(s)")
+        print(f"  why: {estimate.reason}")
         for loop in loops:
-            line = fn.start_line + loop.line - 1
-            bound = bounds[loop.header]
-            print(f"  line {line}: {'  ' * (loop.depth - 1)}{loop.kind} (depth {loop.depth})"
-                  f"  {bound}: {bound.reason}")
+            bound = estimate.bounds.get(loop.header)
+            shown = f"{bound}: {bound.reason}" if bound is not None else "not bounded"
+            print(f"  line {loop.line}: {'  ' * (loop.depth - 1)}{loop.kind} "
+                  f"(depth {loop.depth})  {shown}")
     return 0
 
 

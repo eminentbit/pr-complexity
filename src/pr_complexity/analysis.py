@@ -12,16 +12,33 @@ estimated). Retry loops, ``while True:`` around a ``try`` that leaves the
 loop on success, are skipped and count as running once, as agreed with my
 supervisor: how often they repeat depends on run-time failures.
 
-Calls to the program's own functions are not costed yet.
+Calls to the file's own functions cost what those functions cost (see
+:mod:`pr_complexity.program`, which estimates them callee first).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .bounds import EXP, Bound, CallCost, call_costs, loop_bounds
+from .bounds import (
+    EXP,
+    NO_ENVIRONMENT,
+    Bound,
+    CallCost,
+    Environment,
+    call_costs,
+    loop_bounds,
+)
 from .graphs import ProgramGraph
-from .loops import Loop, _in_nested_scope, _root_function, _syntax_parents, find_loops
+from .loops import (
+    Loop,
+    _in_nested_scope,
+    _root_function,
+    _syntax_parents,
+    find_loops,
+    loops_running,
+)
 
 COMPLEXITY_CLASSES = (
     "O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n^2)", "O(n^3)", "exponential", "unknown",
@@ -87,20 +104,27 @@ class Estimate:
 
 
 def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
-            builtin_costs: bool = True) -> Estimate:
+            builtin_costs: bool = True,
+            callees: Mapping[str, Estimate] | None = None,
+            env: Environment = NO_ENVIRONMENT) -> Estimate:
     """Estimate the worst-case time complexity of the function in ``graph``.
 
     ``input_funcs`` names functions of the same file that read input (see
     :func:`pr_complexity.bounds.input_functions`). ``builtin_costs=False``
     leaves out the costs of built-in calls (T3.3 alone, for comparison).
+    ``callees`` gives the estimates of the file's own functions by name
+    (see :mod:`pr_complexity.program`); a call to one costs its estimate.
+    ``env`` gives the sizes of the file's globals and of what its functions
+    return.
     """
+    loops = find_loops(graph)
+    bounds = loop_bounds(graph, loops, input_funcs, env)
+    calls = call_costs(graph, loops, input_funcs, env) if builtin_costs else []
+
     recursive_line = _recursive_call_line(graph)
     if recursive_line is not None:
-        return Estimate(UNKNOWN, f"recursive call at line {recursive_line}, not estimated (D2)")
-
-    loops = find_loops(graph)
-    bounds = loop_bounds(graph, loops, input_funcs)
-    calls = call_costs(graph, loops, input_funcs) if builtin_costs else []
+        return Estimate(UNKNOWN, f"recursive call at line {recursive_line}, not estimated (D2)",
+                        None, loops, bounds, calls=calls)
     retry = {lp.header for lp in loops if _is_retry_loop(graph, lp)}
 
     for lp in loops:
@@ -111,6 +135,12 @@ def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
         if call_cost(call) is None:
             return Estimate(UNKNOWN, f"line {call.line}: {call.reason}",
                             None, loops, bounds, calls=calls)
+    own_calls = _own_calls(graph, callees or {})
+    for _node, line, name, _loop in own_calls:
+        callee = callees[name]
+        if callee.cost is None:
+            return Estimate(UNKNOWN, f"line {line}: calls {name}, which is unknown: "
+                            f"{callee.reason}", None, loops, bounds, calls=calls)
 
     # A tree of steps: each loop holds the loops and calls it runs on every iteration.
     steps: list[_Step] = [_Step(lp.header, lp.parent, f"{lp.kind} at line {lp.line}",
@@ -120,6 +150,8 @@ def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
                           for lp in loops]
     steps += [_Step(c.node, c.loop, f"{c.name} at line {c.line}", call_cost(c),
                     call_cost(c).complexity()) for c in calls]
+    steps += [_Step(node, loop, f"{name}() at line {line}", callees[name].cost,
+                    callees[name].complexity) for node, line, name, loop in own_calls]
     children: dict[int | None, list[_Step]] = {}
     for step in steps:
         children.setdefault(step.parent, []).append(step)
@@ -139,6 +171,29 @@ def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
     reason = " > ".join(f"{s.what} ({s.shown})" for s in chain(worst))
     skipped = [lp.line for lp in loops if lp.header in retry]
     return Estimate(cost.complexity(), reason, cost, loops, bounds, skipped, calls)
+
+
+def _own_calls(graph: ProgramGraph, callees: Mapping[str, Estimate]):
+    """(node, line, name, loop running it) for each call to one of ``callees``."""
+    if not callees:
+        return []
+    parents = _syntax_parents(graph)
+    root = _root_function(graph, parents)
+    children: dict[int, list[int]] = {}
+    for child, parent in parents.items():
+        children.setdefault(parent, []).append(child)
+    found = []
+    for call in graph.find("call", "syntax"):
+        if _in_nested_scope(call.id, parents, root, graph):
+            continue
+        func = min(children.get(call.id, []),
+                   key=lambda c: (graph.nodes[c].line or 0, graph.nodes[c].column or 0),
+                   default=None)
+        if func is not None and graph.nodes[func].kind == "token" \
+                and graph.nodes[func].label in callees:
+            found.append((call.id, call.line or 0, graph.nodes[func].label))
+    placed = loops_running(graph, [node for node, _, _ in found])
+    return [(node, line, name, placed[node]) for node, line, name in found]
 
 
 @dataclass(frozen=True)

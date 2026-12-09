@@ -174,12 +174,16 @@ def has_syntax_error(source: str, lang: str = "python") -> bool:
 
 
 def build_graph(
-    source: str, lang: str = "python", allow_syntax_errors: bool = False
+    source: str, lang: str = "python", allow_syntax_errors: bool = False,
+    first_line: int = 1,
 ) -> ProgramGraph:
     """Build the program graph of a single function (or a small snippet).
 
     code_graph is designed for one function at a time; use
     :func:`split_functions` first when the source holds several.
+    ``first_line`` is the line number given to the source's first line, so
+    that a function taken out of a file keeps the file's line numbers (pass
+    its ``start_line``; pass 0 for code wrapped by :func:`wrap_module`).
     """
     if lang not in SUPPORTED_LANGUAGES:
         raise GraphBuildError(f"Unsupported language: {lang!r}")
@@ -195,10 +199,10 @@ def build_graph(
     except Exception as exc:  # the library raises many exception types
         raise GraphBuildError(f"code_graph failed: {exc}") from exc
 
-    return _convert(raw, lang, source)
+    return _convert(raw, lang, source, first_line - 1)
 
 
-def _convert(raw, lang: str, source: str) -> ProgramGraph:
+def _convert(raw, lang: str, source: str, shift: int = 0) -> ProgramGraph:
     code_graph_graph = import_module("code_graph.graph")
     SymbolNode, TokenNode = code_graph_graph.SymbolNode, code_graph_graph.TokenNode
 
@@ -219,11 +223,11 @@ def _convert(raw, lang: str, source: str) -> ProgramGraph:
         elif isinstance(raw_node, TokenNode):
             ast = raw_node.token.ast_node
             kind, label = "token", raw_node.token.text
-            line, column = ast.start_point[0] + 1, ast.start_point[1]
+            line, column = ast.start_point[0] + 1 + shift, ast.start_point[1]
         else:
             ast = raw_node.ast_node
             kind, label = "syntax", ast.type
-            line, column = ast.start_point[0] + 1, ast.start_point[1]
+            line, column = ast.start_point[0] + 1 + shift, ast.start_point[1]
         graph.nodes[nid] = Node(id=nid, kind=kind, label=label, line=line, column=column)
 
     for raw_node in raw_nodes:
