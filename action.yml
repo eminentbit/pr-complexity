@@ -1,0 +1,99 @@
+name: pr-complexity
+description: >-
+  Comments on a pull request when a change makes a Python function scale
+  worse (a higher complexity class, or added recursion). Static analysis:
+  the code is never run.
+branding:
+  icon: trending-up
+  color: orange
+
+inputs:
+  base:
+    description: The branch the pull request targets.
+    default: ${{ github.base_ref }}
+  comment:
+    description: Post (or update) a pull request comment when there are regressions.
+    default: "true"
+  fail-on-regression:
+    description: Fail the job when a function got worse.
+    default: "false"
+  python-version:
+    description: Python used to run the analysis (3.10 to 3.12).
+    default: "3.12"
+
+outputs:
+  regressions:
+    description: "\"true\" if any function got worse."
+    value: ${{ steps.analyse.outputs.regressions }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install pr-complexity
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet --disable-pip-version-check "$ACTION_PATH"
+
+    - name: Compare with the target branch
+      id: analyse
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+      run: |
+        if [ -z "$BASE" ]; then
+          echo "::error::No target branch: run on pull_request events or set the 'base' input."
+          exit 1
+        fi
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+          git fetch --quiet --unshallow --no-tags origin
+        fi
+        git fetch --quiet --no-tags origin "$BASE"
+        pr-complexity diff "origin/$BASE" HEAD --markdown-output "$RUNNER_TEMP/pr-complexity.md" \
+          | tee "$RUNNER_TEMP/pr-complexity.txt"
+        if [ -s "$RUNNER_TEMP/pr-complexity.md" ]; then
+          echo "regressions=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "regressions=false" >> "$GITHUB_OUTPUT"
+        fi
+        {
+          echo "### pr-complexity"
+          echo '```'
+          cat "$RUNNER_TEMP/pr-complexity.txt"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      continue-on-error: true  # pull requests from forks get a read-only token
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        REGRESSIONS: ${{ steps.analyse.outputs.regressions }}
+      run: |
+        marker='<!-- pr-complexity -->'
+        existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n 1)
+        body="$RUNNER_TEMP/pr-complexity.md"
+        if [ "$REGRESSIONS" != "true" ]; then
+          [ -z "$existing" ] && exit 0   # nothing to say, nothing said before
+          printf '%s\nNo performance regressions in the latest commit.\n' "$marker" > "$body"
+        fi
+        if [ -n "$existing" ]; then
+          gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$body" > /dev/null
+        else
+          gh api --method POST "repos/$REPO/issues/$PR/comments" -F "body=@$body" > /dev/null
+        fi
+
+    - name: Fail on regression
+      if: inputs.fail-on-regression == 'true' && steps.analyse.outputs.regressions == 'true'
+      shell: bash
+      run: |
+        echo "::error::pr-complexity found a function that scales worse than before."
+        exit 1

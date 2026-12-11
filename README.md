@@ -27,8 +27,8 @@ The code is never run.
 | Built-in call costs: sorting n log n, linear calls and methods (T3.4) | Done: 39.3% accuracy (50.7% when answered) on the dev split, see `experiments/builtin_costs/` |
 | Calls to the file's own functions, globals and return values; reading input not costed | Done |
 | Accuracy work: more while-loop rules, container kinds (`in`, `.remove`, `.pop`), bisect/heapq, itertools | Done: 46.8% accuracy (62.7% when answered) on the dev split, see `experiments/accuracy_by_step/` |
-| External-call counting (T4) | Weeks 11–16 |
-| Comparison with the previous version, pull request comment (T5) | Weeks 16–19 |
+| Comparison with the previous version, pull request comment (T5) | Done: `pr-complexity compare` / `diff`, GitHub Action (`action.yml`) |
+| External-call counting (T4) | Next |
 
 ## Setup
 
@@ -87,6 +87,67 @@ pr-complexity loops examples/single/nested_loops.py
 dot -Tpng total.dot -o total.png     # needs Graphviz
 ```
 
+### Checking a change
+
+```bash
+pr-complexity compare before.py after.py          # two versions of a file
+pr-complexity diff origin/main                    # your working tree against main
+pr-complexity diff origin/main HEAD --format markdown --fail-on-regression
+```
+
+`diff` compares every Python file changed since the merge base of the two
+revisions, so changes merged into the target branch after the pull request
+started are not counted. Each function is matched by name with its old
+version. A function is a **regression** when its complexity class is higher
+than before, or when it now recurses where it did not (recursion is
+detected, not estimated: decision D2). Improvements, new and removed
+functions and functions that became unknown are listed in the text report
+but are not regressions. For each changed function the loops are matched
+between the versions, so the report shows each loop's bound before and
+after:
+
+```
+orders.py: find_duplicates(): O(n) → O(n^2)  [REGRESSION]
+    why: for at line 3 (O(n)) > in at line 4 (O(n))
+```
+
+`--format markdown` prints the pull request comment: regressions only, and
+nothing at all when there are none.
+
+### On pull requests (GitHub Actions)
+
+```yaml
+# .github/workflows/pr-complexity.yml
+on:
+  pull_request:
+    paths: ["**.py"]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  complexity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: eminentbit/pr-complexity@main
+        # with:
+        #   fail-on-regression: "true"   # also fail the check
+```
+
+The action comments only when a function got worse, keeps a single comment
+per pull request up to date (it says so when a later commit removes the
+regression), and writes the full report to the job summary. On pull
+requests from forks the token is read-only, so the comment is skipped and
+only the summary is written. This repository runs it on its own pull
+requests (`.github/workflows/pr-complexity.yml`).
+
+Container operations whose cost depends on the type, such as `x in xs`,
+are costed only when the kind of `xs` is known: built in the function, a
+slice, or a parameter with a type hint (`xs: list[int]`). Without one,
+`x in xs` could be a set lookup, so it is not counted.
+
 In Python:
 
 ```python
@@ -103,8 +164,11 @@ graph.edge_counts()                  # Counter of edge kinds
 src/pr_complexity/   the tool
   graphs.py          the only module that talks to the graph library
   loops.py           finds loops: natural loops in the control flow, plus comprehensions
-  bounds.py          how many times each loop can run, from the data flow
-  analysis.py        complexity analysis (not written yet)
+  bounds.py          how many times each loop can run, sizes, and costs of built-in calls
+  analysis.py        one complexity class per function, with the reason
+  program.py         whole files: calls between functions, globals, return values
+  compare.py         two versions of a file, function by function; reports
+  revisions.py       the files a pull request changes, read from git
   evaluation.py      scoring predictions: accuracy, coverage, confusion matrices
   cli.py             command line
   datasets/          evaluation datasets (CodeComplex loader and statistics)
@@ -113,7 +177,8 @@ data/                downloaded datasets (git-ignored)
 vendor/code_graph/   pinned copy of code_graph (see vendor/VENDORED.md)
 examples/single/     labelled functions; first line is "# expected: <class>"
 examples/pairs/      before/after pairs with expected.json
-tests/               pytest suite; complexity tests are xfail until the analysis exists
+tests/               pytest suite
+action.yml           the GitHub Action (runs `pr-complexity diff`, comments on the pull request)
 ```
 
 ## Decisions

@@ -157,3 +157,21 @@ def test_item_assignment_keeps_the_size_of_the_list():
 )
 def test_bisect_and_heapq(body, expected):
     assert complexity(body) == expected
+
+
+@pytest.mark.parametrize(
+    "header, body, expected",
+    [
+        ("def f(xs, n):", "for i in range(n):\n    if i in xs[:i]:\n        pass", "O(n^2)"),
+        ("def f(xs: list[int]):", "for x in xs:\n    if x in xs:\n        pass", "O(n^2)"),
+        ("def f(xs: 'List[int]', *rest):", "for x in xs:\n    if x in rest:\n        pass",
+         "O(n^2)"),
+        ("def f(xs: list, seen: set[int]):", "for x in xs:\n    if x in seen:\n        pass",
+         "O(n)"),
+        ("def f(xs: Sequence[str]):", "for x in xs:\n    xs.index(x)", "O(n^2)"),
+        ("def f(xs):", "for x in xs:\n    if x in xs:\n        pass", "O(n)"),  # no hint
+    ],
+)
+def test_container_kind_from_slices_and_type_hints(header, body, expected):
+    source = header + "\n" + "".join(f"    {line}\n" for line in body.split("\n"))
+    assert estimate_complexity(build_graph(source)) == expected

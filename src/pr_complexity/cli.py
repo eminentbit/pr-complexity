@@ -5,6 +5,11 @@
                              [--dot OUT.dot]  and optionally export it
     pr-complexity loops FILE [--function F]   each function's class, loops and their bounds,
                                               with calls between the file's functions costed
+    pr-complexity compare BEFORE.py AFTER.py  compare two versions of a file
+    pr-complexity diff BASE [HEAD]            compare the Python files changed since the
+                                              merge base of BASE and HEAD (a pull request)
+        both take --format text|markdown, --output FILE, --markdown-output FILE,
+        --fail-on-regression
     pr-complexity codecomplex-stats [--data FILE] [--split S]
                                               count programs and graph failures
                                               in the CodeComplex dataset
@@ -21,6 +26,7 @@ import sys
 from pathlib import Path
 
 from .analysis import COMPLEXITY_CLASSES
+from .compare import compare_sources, format_markdown, format_text
 from .datasets.codecomplex import (
     DEFAULT_PATH,
     LABELS,
@@ -39,6 +45,7 @@ from .graphs import (
     split_functions,
 )
 from .program import analyse_program
+from .revisions import GitError, compare_revisions
 
 
 def _cmd_functions(args: argparse.Namespace) -> int:
@@ -102,6 +109,47 @@ def _cmd_loops(args: argparse.Namespace) -> int:
             print(f"  line {loop.line}: {'  ' * (loop.depth - 1)}{loop.kind} "
                   f"(depth {loop.depth})  {shown}")
     return 0
+
+
+def _report(comparisons, args: argparse.Namespace) -> int:
+    text = format_markdown(comparisons) if args.format == "markdown" else format_text(comparisons)
+    if args.output:
+        Path(args.output).write_text(text + ("\n" if text else ""), encoding="utf-8")
+    elif text:
+        print(text)
+    if args.markdown_output:
+        markdown = format_markdown(comparisons)
+        Path(args.markdown_output).write_text(markdown + ("\n" if markdown else ""),
+                                              encoding="utf-8")
+    regressions = sum(len(fc.regressions) for fc in comparisons)
+    return 1 if args.fail_on_regression and regressions else 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    before = Path(args.before).read_text(encoding="utf-8")
+    after = Path(args.after).read_text(encoding="utf-8")
+    return _report([compare_sources(before, after, args.after)], args)
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    try:
+        comparisons = compare_revisions(args.repo, args.base, args.head)
+    except GitError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    return _report(comparisons, args)
+
+
+def _report_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--format", choices=["text", "markdown"], default="text",
+                   help="text: every change (default); markdown: the pull request "
+                        "comment, regressions only, empty when there are none")
+    p.add_argument("--output", help="write the report to this file instead of printing it")
+    p.add_argument("--markdown-output", metavar="FILE",
+                   help="also write the pull request comment (markdown, regressions only; "
+                        "empty when there are none) to this file")
+    p.add_argument("--fail-on-regression", action="store_true",
+                   help="exit with status 1 if any function got worse")
 
 
 def _load_split(args: argparse.Namespace) -> list[Program] | None:
@@ -217,6 +265,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("file")
     p.add_argument("--function", help="only this function (e.g. 'total' or 'Cls.method')")
     p.set_defaults(func=_cmd_loops)
+
+    p = sub.add_parser("compare", help="compare two versions of a Python file")
+    p.add_argument("before")
+    p.add_argument("after")
+    _report_options(p)
+    p.set_defaults(func=_cmd_compare)
+
+    p = sub.add_parser("diff", help="compare the Python files a pull request changes "
+                                    "(git: from the merge base of BASE to HEAD)")
+    p.add_argument("base", help="the target branch or commit, e.g. origin/main")
+    p.add_argument("head", nargs="?",
+                   help="the pull request commit (default: the working tree)")
+    p.add_argument("--repo", default=".", help="the git repository (default: %(default)s)")
+    _report_options(p)
+    p.set_defaults(func=_cmd_diff)
 
     p = sub.add_parser("codecomplex-stats",
                        help="count programs and graph failures in the CodeComplex dataset")

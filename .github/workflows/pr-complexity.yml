@@ -1,0 +1,23 @@
+# Runs pr-complexity on this repository's own pull requests. To use it in
+# another repository, copy this file and replace `uses: ./` with
+# `uses: eminentbit/pr-complexity@main`.
+name: pr-complexity
+
+on:
+  pull_request:
+    paths: ["**.py"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  complexity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the merge base with the target branch is needed
+      - uses: ./
+        with:
+          fail-on-regression: "false"

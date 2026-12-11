@@ -352,7 +352,7 @@ class _Sizes:
             return None
         if label == "subscript" and len(nav.kids(node)) == 2 \
                 and nav.label(nav.kids(node)[1]) == "slice":
-            return self.kind(nav.kids(node)[0], depth + 1)
+            return "seq"  # only lists, tuples and strings can be sliced
         if label == "call" and nav.kids(node):
             func = nav.kids(node)[0]
             if nav.is_token(func):
@@ -377,10 +377,13 @@ class _Sizes:
             return None
         if nav.is_token(node) and NAME.match(label):
             if nav.is_parameter(node):
-                return None
+                return _annotated_kind(nav, node)
             writes = self.proper_writes(node, nav.writes_into.get(node, []))
             kinds = set()
             for w in writes:
+                if nav.is_parameter(w):
+                    kinds.add(_annotated_kind(nav, w))
+                    continue
                 stmt = nav.parent.get(w)
                 if stmt is None or nav.label(stmt) != "assignment" or nav.kids(stmt)[0] != w:
                     return None
@@ -1344,6 +1347,31 @@ def _costed_call(nav: _Graph, call: int) -> tuple[str, int | None, str] | None:
             return name, args[0], "log"
         if name in LINEAR_FIRST_ARGUMENT_CALLS and args:
             return name, args[0], "linear"
+    return None
+
+
+SEQUENCE_TYPES = re.compile(r"^\W*(typing\.)?(list|List|tuple|Tuple|str|bytes|Sequence|"
+                            r"MutableSequence|deque|Deque)\b")
+HASHED_TYPES = re.compile(r"^\W*(typing\.)?(set|Set|frozenset|FrozenSet|dict|Dict|Mapping|"
+                          r"MutableMapping|Counter|DefaultDict|defaultdict|AbstractSet)\b")
+
+
+def _annotated_kind(nav: _Graph, param: int) -> str | None:
+    """The kind of container a parameter's type hint names (``xs: list[int]``
+    is a sequence, ``seen: set[str]`` hashed); None without a hint. ``*args``
+    is a tuple."""
+    parent = nav.parent.get(param)
+    label = nav.label(parent) if parent is not None else ""
+    if label == "list_splat_pattern":
+        return "seq"
+    if label not in ("typed_parameter", "typed_default_parameter"):
+        return None
+    hint = next((k for k in nav.kids(parent) if nav.label(k) == "type"), None)
+    text = nav.text(hint) if hint is not None else ""
+    if SEQUENCE_TYPES.match(text):
+        return "seq"
+    if HASHED_TYPES.match(text):
+        return "hash"
     return None
 
 
