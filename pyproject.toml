@@ -27,6 +27,9 @@ pr-complexity = "pr_complexity.cli:main"
 # Our code lives in src/; the pinned copy of code_graph lives in vendor/.
 where = ["src", "vendor"]
 
+[tool.setuptools.package-data]
+pr_complexity = ["external_calls.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

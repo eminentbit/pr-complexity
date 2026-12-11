@@ -9,7 +9,11 @@ analysis. A function is a regression when:
   n^4 -> n^5 also counts, though both are "unknown" as CodeComplex classes),
 - or it now recurses, directly or through a call, where it did not before
   (decision D2: recursion is detected, not estimated, so a change that adds
-  it is pushed back on; agreed with my supervisor on 25/11).
+  it is pushed back on; agreed with my supervisor on 25/11),
+- or an external call (file, database, network, subprocess; see external.py)
+  can now run more times than before, and the new count grows with the
+  input: ``db.execute`` 1 -> n. A new call that runs once is not a
+  regression; a new call inside a loop is.
 
 Improvements, functions that became unknown for other reasons, and added or
 removed functions are reported too, but do not count as regressions.
@@ -27,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .analysis import Estimate
+from .external import Patterns, count_text, grows, load_patterns, summarise
 from .loops import Loop
 from .program import analyse_program
 
@@ -59,16 +64,45 @@ class LoopChange:
 
 
 @dataclass
+class ExternalChange:
+    """How many times one external call can run, before and after. ``before``
+    is MISSING when the old version did not make the call; a count is None
+    when it cannot be bounded."""
+
+    call: str  # e.g. "db.execute()" or "rq.get() via fetch()"
+    category: str
+    line: int | None  # in the new version
+    before: object  # Cost, None or MISSING
+    after: object
+
+    @property
+    def changed(self) -> bool:
+        return self.before != self.after
+
+    @property
+    def regression(self) -> bool:
+        """More calls than before, and a count that grows with the input."""
+        after, before = self.after, self.before
+        if after is MISSING or after is None or not grows(after):
+            return False
+        return before is MISSING or (before is not None and after > before)
+
+
+MISSING = object()
+
+
+@dataclass
 class FunctionChange:
     name: str
     verdict: str
     before: Estimate | None
     after: Estimate | None
     loops: list[LoopChange] = field(default_factory=list)
+    external: list[ExternalChange] = field(default_factory=list)
 
     @property
     def regression(self) -> bool:
-        return self.verdict in REGRESSIONS
+        return self.verdict in REGRESSIONS or any(e.regression for e in self.external)
 
     @property
     def complexity_before(self) -> str | None:
@@ -90,11 +124,14 @@ class FileComparison:
         return [c for c in self.changes if c.regression]
 
 
-def compare_sources(before: str | None, after: str | None, path: str = "") -> FileComparison:
+def compare_sources(before: str | None, after: str | None, path: str = "",
+                    patterns: Patterns | None = None) -> FileComparison:
     """Compare two versions of a file. ``before`` is None for a new file,
-    ``after`` is None for a deleted one."""
-    old = _estimates(before)
-    new = _estimates(after)
+    ``after`` is None for a deleted one. ``patterns`` are the external calls
+    to count (default: the ones shipped with the tool)."""
+    patterns = patterns or load_patterns()
+    old = _estimates(before, patterns)
+    new = _estimates(after, patterns)
     if (before is not None and old is None) or (after is not None and new is None):
         return FileComparison(path, [], "no program graph could be built")
     old, new = old or {}, new or {}
@@ -102,7 +139,8 @@ def compare_sources(before: str | None, after: str | None, path: str = "") -> Fi
     changes = []
     for name in [*new, *(n for n in old if n not in new)]:
         change = compare_estimates(name, old.get(name), new.get(name))
-        if change.verdict != SAME or any(lc.changed for lc in change.loops):
+        if change.verdict != SAME or any(lc.changed for lc in change.loops) \
+                or any(ec.changed for ec in change.external):
             changes.append(change)
     return FileComparison(path, changes)
 
@@ -111,18 +149,28 @@ def compare_estimates(name: str, before: Estimate | None,
                       after: Estimate | None) -> FunctionChange:
     """The verdict for one function, with its loops matched."""
     return FunctionChange(name, _verdict(before, after), before, after,
-                          _match_loops(before, after))
+                          _match_loops(before, after), _match_external(before, after))
 
 
-def _estimates(source: str | None) -> dict[str, Estimate] | None:
+def _match_external(before: Estimate | None, after: Estimate | None) -> list[ExternalChange]:
+    old = summarise(before.external) if before else {}
+    new = summarise(after.external) if after else {}
+    lines = {c.shown: c.line for c in (after.external if after else [])}
+    categories = {c.shown: c.category for est in (before, after) if est for c in est.external}
+    return [ExternalChange(call, categories[call], lines.get(call),
+                           old.get(call, MISSING), new.get(call, MISSING))
+            for call in [*new, *(c for c in old if c not in new)]]
+
+
+def _estimates(source: str | None, patterns: Patterns) -> dict[str, Estimate] | None:
     if source is None:
         return {}
-    program = analyse_program(source)
+    program = analyse_program(source, patterns=patterns)
     if program.top_level is None:
         return None
     estimates = dict(program.functions)
     top = program.top_level
-    if top.loops or top.calls or top.complexity != "O(1)":
+    if top.loops or top.calls or top.external or top.complexity != "O(1)":
         estimates[TOP_LEVEL] = top
     return estimates
 
@@ -217,6 +265,21 @@ def _loop_lines(change: FunctionChange) -> list[str]:
     return lines
 
 
+def _count(value) -> str:
+    return "none" if value is MISSING else count_text(value)
+
+
+def _external_lines(change: FunctionChange, only_regressions: bool = False) -> list[str]:
+    lines = []
+    for ec in change.external:
+        if not ec.changed or (only_regressions and not ec.regression):
+            continue
+        where = f" (line {ec.line})" if ec.line else ""
+        lines.append(f"{ec.category} call {ec.call}: {_count(ec.before)} → "
+                     f"{_count(ec.after)} time(s){where}")
+    return lines
+
+
 def _display(name: str) -> str:
     return name if name == TOP_LEVEL else f"{name}()"
 
@@ -234,6 +297,7 @@ def format_text(comparisons: list[FileComparison]) -> str:
             if ch.after is not None and ch.verdict != SAME:
                 out.append(f"    why: {ch.after.reason}")
             out.extend(f"    {line}" for line in _loop_lines(ch))
+            out.extend(f"    {line}" for line in _external_lines(ch))
     regressions = sum(len(fc.regressions) for fc in comparisons)
     out.append(f"{regressions} regression(s) in {len(comparisons)} file(s)")
     return "\n".join(out)
@@ -251,10 +315,15 @@ def format_markdown(comparisons: list[FileComparison]) -> str:
         if ch.verdict == RECURSION_ADDED:
             out.append(f"{title} now recurses: its complexity can no longer be checked.")
             out.append(f"- {ch.after.reason}")
-        else:
+            out.extend(f"- {line}" for line in _loop_lines(ch))
+        elif ch.verdict == WORSE:
             out.append(f"{title}: {ch.complexity_before} → **{ch.complexity_after}**")
             out.append(f"- why: {ch.after.reason}")
-        out.extend(f"- {line}" for line in _loop_lines(ch))
+            out.extend(f"- {line}" for line in _loop_lines(ch))
+        else:
+            out.append(f"{title} makes more external calls "
+                       f"(complexity {ch.complexity_before} → {ch.complexity_after})")
+        out.extend(f"- **{line}**" for line in _external_lines(ch, only_regressions=True))
         out.append("")
     out.append("<sub>Estimated statically by pr-complexity from program graphs; "
                "the code was not run. Worst-case time, with n the size of the input.</sub>")

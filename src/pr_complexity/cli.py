@@ -4,12 +4,12 @@
     pr-complexity graph FILE [--function F]   summarise a function's program graph
                              [--dot OUT.dot]  and optionally export it
     pr-complexity loops FILE [--function F]   each function's class, loops and their bounds,
-                                              with calls between the file's functions costed
+                                              and external calls with how often they run
     pr-complexity compare BEFORE.py AFTER.py  compare two versions of a file
     pr-complexity diff BASE [HEAD]            compare the Python files changed since the
                                               merge base of BASE and HEAD (a pull request)
         both take --format text|markdown, --output FILE, --markdown-output FILE,
-        --fail-on-regression
+        --fail-on-regression; loops, compare and diff take --external-calls FILE
     pr-complexity codecomplex-stats [--data FILE] [--split S]
                                               count programs and graph failures
                                               in the CodeComplex dataset
@@ -36,6 +36,7 @@ from .datasets.codecomplex import (
     select,
 )
 from .evaluation import GROUPS, Prediction, predict_all, summarise
+from .external import count_text, load_patterns
 from .graphs import (
     CONTROL_FLOW_EDGES,
     DATA_FLOW_EDGES,
@@ -88,7 +89,7 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 def _cmd_loops(args: argparse.Namespace) -> int:
     source = Path(args.file).read_text(encoding="utf-8")
-    program = analyse_program(source)
+    program = analyse_program(source, patterns=_patterns(args))
     estimates = list(program.functions.items())
     if program.top_level is not None:
         estimates.append(("<top level>", program.top_level))
@@ -108,6 +109,9 @@ def _cmd_loops(args: argparse.Namespace) -> int:
             shown = f"{bound}: {bound.reason}" if bound is not None else "not bounded"
             print(f"  line {loop.line}: {'  ' * (loop.depth - 1)}{loop.kind} "
                   f"(depth {loop.depth})  {shown}")
+        for call in estimate.external:
+            print(f"  line {call.line}: {call.category} call {call.shown} runs "
+                  f"{count_text(call.count)} time(s)")
     return 0
 
 
@@ -125,19 +129,29 @@ def _report(comparisons, args: argparse.Namespace) -> int:
     return 1 if args.fail_on_regression and regressions else 0
 
 
+def _patterns(args: argparse.Namespace):
+    return load_patterns(args.external_calls)
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
     before = Path(args.before).read_text(encoding="utf-8")
     after = Path(args.after).read_text(encoding="utf-8")
-    return _report([compare_sources(before, after, args.after)], args)
+    return _report([compare_sources(before, after, args.after, _patterns(args))], args)
 
 
 def _cmd_diff(args: argparse.Namespace) -> int:
     try:
-        comparisons = compare_revisions(args.repo, args.base, args.head)
+        comparisons = compare_revisions(args.repo, args.base, args.head, _patterns(args))
     except GitError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     return _report(comparisons, args)
+
+
+def _external_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--external-calls", metavar="FILE",
+                   help="JSON file of external-call patterns to count instead of the "
+                        "built-in ones (same shape as pr_complexity/external_calls.json)")
 
 
 def _report_options(p: argparse.ArgumentParser) -> None:
@@ -145,6 +159,7 @@ def _report_options(p: argparse.ArgumentParser) -> None:
                    help="text: every change (default); markdown: the pull request "
                         "comment, regressions only, empty when there are none")
     p.add_argument("--output", help="write the report to this file instead of printing it")
+    _external_option(p)
     p.add_argument("--markdown-output", metavar="FILE",
                    help="also write the pull request comment (markdown, regressions only; "
                         "empty when there are none) to this file")
@@ -261,9 +276,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="leave syntax edges out of the DOT file")
     p.set_defaults(func=_cmd_graph)
 
-    p = sub.add_parser("loops", help="list the loops of each function in a Python file")
+    p = sub.add_parser("loops", help="each function's class, loops and external calls")
     p.add_argument("file")
     p.add_argument("--function", help="only this function (e.g. 'total' or 'Cls.method')")
+    _external_option(p)
     p.set_defaults(func=_cmd_loops)
 
     p = sub.add_parser("compare", help="compare two versions of a Python file")

@@ -28,7 +28,8 @@ The code is never run.
 | Calls to the file's own functions, globals and return values; reading input not costed | Done |
 | Accuracy work: more while-loop rules, container kinds (`in`, `.remove`, `.pop`), bisect/heapq, itertools | Done: 46.8% accuracy (62.7% when answered) on the dev split, see `experiments/accuracy_by_step/` |
 | Comparison with the previous version, pull request comment (T5) | Done: `pr-complexity compare` / `diff`, GitHub Action (`action.yml`) |
-| External-call counting (T4) | Next |
+| External-call counting: file, database, network, subprocess; through own functions (T4) | Done: no false matches in CodeComplex, see `experiments/external_calls/` |
+| Synthetic dataset of functions and before/after pairs (T6) | Next |
 
 ## Setup
 
@@ -114,6 +115,35 @@ orders.py: find_duplicates(): O(n) → O(n^2)  [REGRESSION]
 `--format markdown` prints the pull request comment: regressions only, and
 nothing at all when there are none.
 
+### External calls
+
+File, database, network and subprocess calls take far longer than
+ordinary code, so the tool also counts how many times each can run: the
+product of the bounds of the loops around it, as a function of n. A change
+that keeps a function O(n) but moves a query into the loop is still a
+regression:
+
+```
+$ pr-complexity compare examples/pairs/attach_customers/{before,after}.py
+attach_customers(): unknown → O(n)  [REGRESSION]
+    database call db.execute(): 1 → n time(s) (line 5)
+```
+
+Calls made through the file's own functions are counted too (a helper that
+runs one query, called in a loop over n, makes n queries). A call inside a
+retry loop counts once; inside a recursive function or a loop with no known
+bound, its count is unknown. A new call that runs once is not a regression;
+a new call inside a loop is. `pr-complexity loops FILE` lists each
+function's external calls with their counts.
+
+The patterns are in `src/pr_complexity/external_calls.json`: full names,
+matched after imports are resolved (`requests.get`, `subprocess.run`,
+`open`), and method names matched on any receiver (`execute`,
+`objects.filter`, `read_text`). Use `--external-calls FILE` (or the
+`external-calls` input of the Action) to count your own, such as a cache
+client. Method names are matched by name only, so a method called `execute`
+on something that is not a database is a false alarm.
+
 ### On pull requests (GitHub Actions)
 
 ```yaml
@@ -167,6 +197,8 @@ src/pr_complexity/   the tool
   bounds.py          how many times each loop can run, sizes, and costs of built-in calls
   analysis.py        one complexity class per function, with the reason
   program.py         whole files: calls between functions, globals, return values
+  external.py        external calls (file, database, network, subprocess) and their counts
+  external_calls.json  the patterns external.py matches
   compare.py         two versions of a file, function by function; reports
   revisions.py       the files a pull request changes, read from git
   evaluation.py      scoring predictions: accuracy, coverage, confusion matrices

@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from .compare import FileComparison, compare_sources
+from .external import Patterns
 
 
 class GitError(RuntimeError):
@@ -66,7 +67,8 @@ def file_at(repo: Path, revision: str | None, path: str | None) -> str | None:
         return None
 
 
-def compare_revisions(repo: str | Path, base: str, head: str | None = None) -> list[FileComparison]:
+def compare_revisions(repo: str | Path, base: str, head: str | None = None,
+                      patterns: Patterns | None = None) -> list[FileComparison]:
     """Compare every Python file changed between the merge base of ``base``
     and ``head`` and ``head`` (the working tree when ``head`` is None)."""
     repo = Path(repo)
@@ -75,5 +77,5 @@ def compare_revisions(repo: str | Path, base: str, head: str | None = None) -> l
     for old_path, new_path in changed_python_files(repo, start, head):
         before = file_at(repo, start, old_path)
         after = file_at(repo, head, new_path)
-        comparisons.append(compare_sources(before, after, new_path or old_path or ""))
+        comparisons.append(compare_sources(before, after, new_path or old_path or "", patterns))
     return comparisons

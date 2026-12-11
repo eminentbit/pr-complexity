@@ -1,0 +1,14 @@
+{
+  "programs": 4900,
+  "programs with a call, by category": {
+    "file": 133
+  },
+  "calls by pattern": {
+    "file: open": 279,
+    "file: os.listdir": 1
+  },
+  "an example program id per pattern": {
+    "file: open": 5,
+    "file: os.listdir": 4829
+  }
+}

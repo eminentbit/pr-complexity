@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from .analysis import Estimate, analyse
 from .bounds import Environment, Size, global_sizes, input_functions, return_size
+from .external import Patterns, external_calls, import_names, load_patterns
 from .graphs import GraphBuildError, ProgramGraph, build_graph, split_functions, wrap_module
 from .loops import _in_nested_scope, _root_function, _syntax_parents
 
@@ -33,7 +34,8 @@ class ProgramEstimate:
     functions: dict[str, Estimate]  # by qualified name, e.g. "Solver.run"
 
 
-def analyse_program(source: str, builtin_costs: bool = True) -> ProgramEstimate:
+def analyse_program(source: str, builtin_costs: bool = True,
+                    patterns: Patterns | None = None) -> ProgramEstimate:
     """Estimate every function of a file, and its top-level code, costing
     calls between them.
 
@@ -43,7 +45,14 @@ def analyse_program(source: str, builtin_costs: bool = True) -> ProgramEstimate:
     three passes: globals without return values, then return values (callee
     first) with those globals, then globals again with the return values.
     The estimates use the final globals and return values.
+
+    Each estimate also lists the function's external calls (file, database,
+    network, subprocess) and how many times each can run, including those
+    made through the file's own functions (see external.py). ``patterns``
+    defaults to the ones shipped with the tool.
     """
+    patterns = patterns or load_patterns()
+    imports = import_names(source)
     helpers = input_functions(source)
     functions = split_functions(source)
     short = Counter(fn.name.split(".")[-1] for fn in functions)
@@ -108,7 +117,11 @@ def analyse_program(source: str, builtin_costs: bool = True) -> ProgramEstimate:
             return Estimate("unknown", "no program graph could be built")
         callees = {c: done[c] for c in called_names(graph) & by_name.keys()
                    if c != name and c in done}
-        return analyse(graph, helpers, builtin_costs, callees, env)
+        return with_external(graph, analyse(graph, helpers, builtin_costs, callees, env), callees)
+
+    def with_external(graph, estimate, callees):
+        estimate.external = external_calls(graph, estimate, patterns, imports, callees)
+        return estimate
 
     def cycle_estimate(cycle):
         return Estimate("unknown", f"recursion through {' -> '.join(cycle)} (D2)")
@@ -127,12 +140,14 @@ def analyse_program(source: str, builtin_costs: bool = True) -> ProgramEstimate:
         except GraphBuildError:
             continue
         calls = {c: done[c] for c in called_names(graph) & done.keys()}
-        functions_out[fn.name] = analyse(graph, helpers, builtin_costs, calls, env)
+        functions_out[fn.name] = with_external(
+            graph, analyse(graph, helpers, builtin_costs, calls, env), calls)
 
     if module is None:
         return ProgramEstimate(None, functions_out)
     calls = {c: done[c] for c in called_names(module) & done.keys()}
-    return ProgramEstimate(analyse(module, helpers, builtin_costs, calls, env), functions_out)
+    top = with_external(module, analyse(module, helpers, builtin_costs, calls, env), calls)
+    return ProgramEstimate(top, functions_out)
 
 
 def called_names(graph: ProgramGraph) -> set[str]:

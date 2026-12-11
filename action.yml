@@ -1,7 +1,8 @@
 name: pr-complexity
 description: >-
   Comments on a pull request when a change makes a Python function scale
-  worse (a higher complexity class, or added recursion). Static analysis:
+  worse: a higher complexity class, added recursion, or a file, database,
+  network or subprocess call that now runs more times. Static analysis:
   the code is never run.
 branding:
   icon: trending-up
@@ -17,6 +18,11 @@ inputs:
   fail-on-regression:
     description: Fail the job when a function got worse.
     default: "false"
+  external-calls:
+    description: >-
+      Path (in the repository) to a JSON file of external-call patterns to
+      count instead of the built-in ones.
+    default: ""
   python-version:
     description: Python used to run the analysis (3.10 to 3.12).
     default: "3.12"
@@ -44,6 +50,7 @@ runs:
       shell: bash
       env:
         BASE: ${{ inputs.base }}
+        EXTERNAL_CALLS: ${{ inputs.external-calls }}
       run: |
         if [ -z "$BASE" ]; then
           echo "::error::No target branch: run on pull_request events or set the 'base' input."
@@ -53,8 +60,10 @@ runs:
           git fetch --quiet --unshallow --no-tags origin
         fi
         git fetch --quiet --no-tags origin "$BASE"
-        pr-complexity diff "origin/$BASE" HEAD --markdown-output "$RUNNER_TEMP/pr-complexity.md" \
-          | tee "$RUNNER_TEMP/pr-complexity.txt"
+        extra=()
+        if [ -n "$EXTERNAL_CALLS" ]; then extra=(--external-calls "$EXTERNAL_CALLS"); fi
+        pr-complexity diff "origin/$BASE" HEAD "${extra[@]}" \
+          --markdown-output "$RUNNER_TEMP/pr-complexity.md" | tee "$RUNNER_TEMP/pr-complexity.txt"
         if [ -s "$RUNNER_TEMP/pr-complexity.md" ]; then
           echo "regressions=true" >> "$GITHUB_OUTPUT"
         else

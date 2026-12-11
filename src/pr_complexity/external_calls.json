@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "Calls that leave the process: how many times each can run is counted (T4).",
+    "calls: full names after imports are resolved (requests.get matches",
+    "`import requests; requests.get(...)` and `from requests import get; get(...)`).",
+    "methods: matched against the end of the called name, whatever the receiver",
+    "(execute matches db.execute and conn.cursor().execute; objects.filter",
+    "matches User.objects.filter). Method names are matched by name only, so",
+    "a method of the same name on another kind of object is a false alarm."
+  ],
+  "file": {
+    "calls": ["open", "io.open", "os.open", "os.listdir", "os.scandir", "os.walk",
+              "os.remove", "os.rename", "shutil.copy", "shutil.copyfile", "shutil.move",
+              "json.load", "json.dump", "pickle.load", "pickle.dump", "glob.glob"],
+    "methods": ["read_text", "write_text", "read_bytes", "write_bytes", "iterdir"]
+  },
+  "database": {
+    "calls": ["sqlite3.connect", "psycopg2.connect", "pymysql.connect"],
+    "methods": ["execute", "executemany", "executescript",
+                "objects.get", "objects.filter", "objects.exclude", "objects.all",
+                "objects.create", "objects.count", "objects.exists", "objects.update",
+                "objects.get_or_create", "objects.bulk_create",
+                "session.query", "session.get", "session.scalars", "session.scalar",
+                "session.add", "session.commit", "find_one", "insert_one", "update_one",
+                "delete_one"]
+  },
+  "network": {
+    "calls": ["requests.get", "requests.post", "requests.put", "requests.patch",
+              "requests.delete", "requests.head", "requests.request",
+              "httpx.get", "httpx.post", "httpx.put", "httpx.patch", "httpx.delete",
+              "httpx.request", "urllib.request.urlopen", "urllib.request.urlretrieve",
+              "http.client.HTTPConnection", "http.client.HTTPSConnection",
+              "socket.create_connection", "smtplib.SMTP"],
+    "methods": ["urlopen", "sendall", "recv", "sendmail"]
+  },
+  "subprocess": {
+    "calls": ["subprocess.run", "subprocess.call", "subprocess.check_call",
+              "subprocess.check_output", "subprocess.Popen", "os.system", "os.popen"],
+    "methods": []
+  }
+}

@@ -101,6 +101,7 @@ class Estimate:
     bounds: dict[int, Bound] = field(default_factory=dict)
     skipped: list[int] = field(default_factory=list)  # lines of skipped retry loops
     calls: list[CallCost] = field(default_factory=list)
+    external: list = field(default_factory=list)  # ExternalCall (external.py), set by program.py
 
 
 def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
