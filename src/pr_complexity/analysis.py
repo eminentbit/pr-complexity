@@ -175,7 +175,10 @@ def analyse(graph: ProgramGraph, input_funcs: frozenset[str] = frozenset(),
 
 
 def _own_calls(graph: ProgramGraph, callees: Mapping[str, Estimate]):
-    """(node, line, name, loop running it) for each call to one of ``callees``."""
+    """(node, line, name, loop running it) for each call to one of ``callees``
+    (``f(...)``, or ``self.f(...)`` for a method)."""
+    from .program import called_name
+
     if not callees:
         return []
     parents = _syntax_parents(graph)
@@ -187,12 +190,9 @@ def _own_calls(graph: ProgramGraph, callees: Mapping[str, Estimate]):
     for call in graph.find("call", "syntax"):
         if _in_nested_scope(call.id, parents, root, graph):
             continue
-        func = min(children.get(call.id, []),
-                   key=lambda c: (graph.nodes[c].line or 0, graph.nodes[c].column or 0),
-                   default=None)
-        if func is not None and graph.nodes[func].kind == "token" \
-                and graph.nodes[func].label in callees:
-            found.append((call.id, call.line or 0, graph.nodes[func].label))
+        name = called_name(graph, call.id, children)
+        if name in callees:
+            found.append((call.id, call.line or 0, name))
     placed = loops_running(graph, [node for node, _, _ in found])
     return [(node, line, name, placed[node]) for node, line, name in found]
 

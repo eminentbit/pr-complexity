@@ -6,9 +6,11 @@ once per iteration of the loop that runs the call, like a built-in call.
 Functions are estimated callee first; functions that call each other in a
 cycle are reported as unknown, as direct recursion is (decision D2).
 
-Only plain calls by name are resolved, to the one function of the file with
-that name (nested functions included). Method calls (``obj.m()``) and names
-defined more than once in the file are not costed yet.
+Calls by name (``f(...)``) and calls on ``self`` or ``cls`` (``self.m(...)``,
+a method of the same class) are resolved to the one function of the file
+with that name (nested functions and methods included). Calls on other
+objects (``obj.m()``) and names defined more than once in the file are not
+costed yet.
 """
 
 from __future__ import annotations
@@ -17,7 +19,14 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .analysis import Estimate, analyse
-from .bounds import Environment, Size, global_sizes, input_functions, return_size
+from .bounds import (
+    SELF_NAMES,
+    Environment,
+    Size,
+    global_sizes,
+    input_functions,
+    return_size,
+)
 from .external import Patterns, external_calls, import_names, load_patterns
 from .graphs import GraphBuildError, ProgramGraph, build_graph, split_functions, wrap_module
 from .loops import _in_nested_scope, _root_function, _syntax_parents
@@ -151,8 +160,8 @@ def analyse_program(source: str, builtin_costs: bool = True,
 
 
 def called_names(graph: ProgramGraph) -> set[str]:
-    """Names called directly (``f(...)``) by the function in ``graph``,
-    outside nested functions and lambdas."""
+    """Names called directly (``f(...)``, ``self.f(...)``) by the function in
+    ``graph``, outside nested functions and lambdas."""
     parents = _syntax_parents(graph)
     root = _root_function(graph, parents)
     children: dict[int, list[int]] = {}
@@ -162,8 +171,29 @@ def called_names(graph: ProgramGraph) -> set[str]:
     for call in graph.find("call", "syntax"):
         if _in_nested_scope(call.id, parents, root, graph):
             continue
-        kids = sorted(children.get(call.id, []),
-                      key=lambda c: (graph.nodes[c].line or 0, graph.nodes[c].column or 0))
-        if kids and graph.nodes[kids[0]].kind == "token":
-            names.add(graph.nodes[kids[0]].label)
+        name = called_name(graph, call.id, children)
+        if name:
+            names.add(name)
     return names
+
+
+def called_name(graph: ProgramGraph, call: int, children: dict[int, list[int]]) -> str | None:
+    """The name a call resolves to among the file's functions: ``f`` for
+    ``f(...)``, and ``m`` for ``self.m(...)`` or ``cls.m(...)`` (a method of
+    the same class). None for other calls."""
+    def ordered(node):
+        return sorted(children.get(node, []),
+                      key=lambda c: (graph.nodes[c].line or 0, graph.nodes[c].column or 0))
+
+    kids = ordered(call)
+    if not kids:
+        return None
+    func = graph.nodes[kids[0]]
+    if func.kind == "token":
+        return func.label
+    if func.label == "attribute":
+        parts = ordered(func.id)
+        if len(parts) == 3 and graph.nodes[parts[0]].kind == "token" \
+                and graph.nodes[parts[0]].label in SELF_NAMES:
+            return graph.nodes[parts[2]].label
+    return None

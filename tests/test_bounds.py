@@ -425,3 +425,66 @@ def test_merge_loop_takes_the_larger_part():
     body = ("i = j = 0\nwhile i < len(xs) and j < n:\n    if xs[i] < j:\n        i += 1\n"
             "    else:\n        j += 1")
     assert one(body) == "O(n)"
+
+
+# --- loop coverage round (11 December) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        # 1. divided on every change, whatever the comparison
+        ("i = int(input())\nwhile n % i == 0:\n    n //= i", "O(log n)"),
+        ("i = int(input())\nwhile n % i == 0:\n    n = n / i", "O(log n)"),
+        ("while n % 3 == 0:\n    n = n - 1", "unknown"),  # not a division
+        # 4. a container emptied, in more forms
+        ("while len(xs[n]) > 2:\n    xs[n].pop()", "O(n)"),
+        ("t = n\nwhile len(xs) >= t:\n    xs.pop()", "O(n)"),
+        ("while len(xs) > n:\n    xs.pop()\n    n = f(n)", "unknown"),  # the limit changes
+        ("q = [list(xs)]\nwhile len(q[0]) > 0:\n    q[0].pop()\n    q[0].append(1)", "unknown"),
+        # 5. marking an entry on every iteration
+        ("u = [1] * n\ni = 0\nwhile u[i] == 1:\n    u[i] = 2\n    i = xs[i]", "O(n)"),
+        ("seen = [False] * n\nx = 0\nwhile not seen[x]:\n    seen[x] = True\n    x = xs[x]",
+         "O(n)"),
+        ("u = [1] * n\ni = 0\nwhile u[i] == 1:\n    i = xs[i]\n    u[i] = 2", "unknown"),
+        ("u = [1] * n\ni = 0\nwhile u[i] == 1:\n    u[i] = 1\n    i = xs[i]", "unknown"),
+        ("u = [1] * n\ni = 0\nwhile u[i] == 1:\n    if i:\n        u[i] = 2\n    i = xs[i]",
+         "unknown"),
+    ],
+)
+def test_coverage_round_while_rules(body, expected):
+    assert one(body) == expected
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        # 3. while True left by a break: bounded as `while not C`
+        ("i = 0\nwhile True:\n    if i >= n:\n        break\n    i += 1", "O(n)"),
+        ("i = 1\nwhile True:\n    if i > n:\n        return i\n    i *= 2", "O(log n)"),
+        ("while True:\n    if not xs:\n        break\n    xs.pop()", "O(n)"),
+        ("i = 0\nwhile True:\n    if i >= n:\n        break\n    else:\n        i += 1",
+         "unknown"),  # the exit has an else: not taken on every iteration
+        ("while True:\n    if f(n):\n        break", "unknown"),
+    ],
+)
+def test_while_true_with_a_break(body, expected):
+    assert one(body) == expected
+
+
+def test_variable_step_is_bounded_by_the_span():
+    assert one("k = int(input())\nfor j in range(0, n, k):\n    print(j)") == "O(n)"
+
+
+def test_harmonic_step():
+    # for i in 1..n, j steps by i: n/1 + n/2 + ... = n log n in total
+    assert bounds_of(
+        "def f(n):\n    for i in range(1, n + 1):\n        for j in range(i, n + 1, i):\n"
+        "            print(i, j)\n") == ["O(n)", "O(log n)"]
+
+
+def test_harmonic_needs_a_positive_step():
+    # i can be 0 here, so the inner loop is only bounded by its span
+    assert bounds_of(
+        "def f(n):\n    for i in range(n):\n        for j in range(i, n, i or 1):\n"
+        "            print(j)\n")[1] == "O(n)"

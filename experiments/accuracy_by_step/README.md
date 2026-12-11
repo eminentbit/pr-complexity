@@ -22,6 +22,7 @@ bounds and sizes in every step:
 | 2. + built-in calls (T3.4) | 43.0 / 83.1 / 51.7 | 54.7 / 82.7 / 66.1 | 24.9 / 83.9 / 29.7 |
 | 3. + reading input not costed | 43.2 / 83.1 / 51.9 | 55.4 / 82.7 / 67.0 | 24.2 / 83.9 / 28.9 |
 | **4. + own functions, globals, return values** | **46.8 / 74.6 / 62.7** | **55.4 / 82.7 / 67.0** | **33.4 / 62.2 / 53.7** |
+| 4, after the loop coverage round (below) | 47.2 / 75.6 / 62.5 | 56.1 / 83.6 / 67.1 | 33.6 / 63.3 / 53.0 |
 | 4, without conversions | 47.0 / 74.8 / 62.7 | 55.5 / 82.7 / 67.0 | 33.8 / 62.6 / 54.0 |
 | 4, sorting only | 47.3 / 75.3 / 62.8 | 56.1 / 83.1 / 67.5 | 33.8 / 63.3 / 53.4 |
 
@@ -66,6 +67,44 @@ Some new answers count as wrong only because of how CodeComplex labels
 programs: `l2.remove(x)` in a loop over n (program 1779) is O(n^2) code
 labelled O(n), and loops over an input line the problem statement fixes at a
 few numbers are labelled constant.
+
+## Loop coverage round (11 December)
+
+How many loops get a known bound (`loop_coverage.py`; every loop of every
+function and of the top-level code, dev split):
+
+| Loop kind | Before | After |
+|---|---|---|
+| for | 8,555 of 9,322 (91.8%) | 8,637 (92.7%) |
+| comprehension | 3,166 of 3,333 (95.0%) | 3,190 (95.7%) |
+| while | 889 of 2,392 (37.2%) | 1,082 (45.2%) |
+| all | 12,610 of 15,047 (83.8%) | 12,909 (85.8%) |
+
+Six rules, each sound for the loops it accepts. Loops bounded by each in the
+dev split:
+
+| Rule | Loops |
+|---|---|
+| A name in the condition divided on every change by an amount the loop does not change (`while n % i == 0: n //= i`): O(log n) | 363 |
+| `range(a, b, s)` with a varying step is bounded by its span; when `s` is the counter of an outer `for s in range(1, ...)`, the total is n/1 + n/2 + ... = n log n (counted as log n per outer iteration) | 13 (harmonic) |
+| `while True:` left by `if C: break` (or return) on every iteration: bounded as `while not C`, the first exit to fire winning | 9 |
+| Containers emptied one item per iteration, now also `len(q) > c`, `>= c`, `!= c` with c fixed in the loop, and entries such as `q[k]` | 30 |
+| Marking: the loop tests `X[i]` and sets it to a value that fails the test on every iteration (`while u[i] == 1: u[i] = 2; i = a[i]`), so it retires one entry per iteration: at most len(X) | 9 |
+| `self.m(...)` and `cls.m(...)` resolve to the class's method `m`, for its cost, its return size and recursion (built-in method names such as `count` no longer apply to calls on `self`) | 0 in CodeComplex |
+
+Accuracy: 46.8% → 47.2% (62.5% when answered); coverage 74.6% → 75.6%.
+Results are the same for any `PYTHONHASHSEED`.
+
+The `self.m()` rule changes no CodeComplex prediction: there, the top-level
+code calls methods on objects (`obj.solve()`), which are still not followed,
+and the classes' own method calls are in code nothing reaches. It is kept
+for pull-request code, where methods calling each other are common.
+
+Still unknown, and why (2,138 loops): input-reading boilerplate that reads
+until the input ends (about 350, unbounded by nature and rarely called);
+square-root bounds (about 170, no CodeComplex class); graph searches whose
+work list grows (about 80); and iterables or values the analysis cannot
+trace, such as results of method calls on objects and imported names.
 
 ## What is still unknown
 

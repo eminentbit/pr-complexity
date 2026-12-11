@@ -191,3 +191,41 @@ def test_line_numbers_are_the_files():
 def test_build_graph_first_line():
     graph = build_graph("def f(xs):\n    for x in xs:\n        print(x)\n", first_line=10)
     assert graph.find("for_statement", "syntax")[0].line == 11
+
+
+# --- methods calling each other through self ---------------------------------------
+
+
+def test_self_method_calls_are_costed():
+    result = program("""
+        class Solver:
+            def __init__(self, xs):
+                self.xs = xs
+            def count(self, v):
+                return sum(1 for x in self.xs if x == v)
+            def run(self):
+                for x in self.xs:
+                    print(self.count(x))
+    """)
+    assert result.functions["Solver.count"].complexity == "O(n)"
+    assert result.functions["Solver.run"].complexity == "O(n^2)"
+    assert result.functions["Solver.run"].reason.endswith("count() at line 9 (O(n))")
+
+
+def test_recursive_method_through_self():
+    assert program("""
+        class T:
+            def depth(self, node):
+                return 1 + max(self.depth(c) for c in node.children)
+    """).functions["T.depth"].complexity == "unknown"
+
+
+def test_calls_on_other_objects_are_not_resolved():
+    result = program("""
+        class A:
+            def work(self, xs):
+                return sorted(xs)
+        def f(a, xs):
+            return a.work(xs)
+    """)
+    assert result.functions["f"].complexity == "O(1)"

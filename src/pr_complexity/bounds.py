@@ -94,6 +94,9 @@ class Environment:
 
 NO_ENVIRONMENT = Environment()
 
+# self.m(...) and cls.m(...) call a method of the same class
+SELF_NAMES = {"self", "cls"}
+
 INPUT_CALLS = {"input", "raw_input", "readline", "read", "readlines"}
 READS_INPUT = re.compile(r"\b(input|raw_input|readline|readlines|stdin)\b")
 SIZE_PRESERVING_CALLS = {
@@ -308,8 +311,9 @@ class _Sizes:
             return None
         if name in INPUT_CALLS or name in self.input_funcs:
             return 1
-        if receiver is None and name in self.env.returns:
-            return self.env.returns[name]
+        if name in self.env.returns and (receiver is None or (
+                nav.is_token(receiver) and nav.label(receiver) in SELF_NAMES)):
+            return self.env.returns[name]  # f(...) or self.f(...): one of the file's functions
         if name in SQRT_CALLS:
             return None
         if name == "pow" and receiver is None and len(arg_nodes) == 3:
@@ -459,10 +463,9 @@ class _Sizes:
     def range_length(self, args: list[int]) -> Size:
         if not args or len(args) > 3:
             return None
-        start_stop = args[:2]
-        if len(args) == 3 and self.of(args[2]) != 0:
-            return None  # a step that grows with n
-        return _max(*(self.of(a) for a in start_stop))
+        # A step that grows with n only makes the range shorter: the span from
+        # start to stop is still an upper bound (range steps are whole numbers).
+        return _max(*(self.of(a) for a in args[:2]))
 
     def comprehension_length(self, node: int) -> Size:
         nav = self.nav
@@ -747,10 +750,55 @@ def _bound(nav: _Graph, sizes: _Sizes, loop: Loop) -> Bound:
         iterable = _for_iterable(nav, loop.header)
         if iterable is None:
             return unknown("no iterable found")
+        harmonic = _harmonic_step(nav, sizes, loop, iterable)
+        if harmonic is not None:
+            return harmonic
         return _from_size(sizes.iterable_length(iterable), f"`{nav.text(iterable)}`")
     if loop.kind == "while":
         return _while_bound(nav, sizes, loop)
     return unknown(f"{loop.kind} loop")
+
+
+def _harmonic_step(nav: _Graph, sizes: _Sizes, loop: Loop, iterable: int) -> Bound | None:
+    """``for j in range(a, n, i)`` inside ``for i in range(1, ...)``: n/i
+    iterations for each i, which add up to n/1 + n/2 + ... = n log n over the
+    outer loop. Given as log n, so that multiplying by the outer loop's n
+    gives n log n."""
+    if loop.kind != "for" or not _is_range(nav, iterable):
+        return None
+    args = [a for a in nav.kids(nav.kids(iterable)[1]) if nav.label(a) != "keyword_argument"] \
+        if len(nav.kids(iterable)) > 1 else []
+    if len(args) != 3:
+        return None
+    step = _strip_parens(nav, args[2])
+    if not (nav.is_token(step) and NAME.match(nav.label(step))):
+        return None
+    for outer in sizes.statement_loops:
+        if outer.kind != "for" or outer.header == loop.header \
+                or loop.header not in outer.body:
+            continue
+        kids = nav.kids(outer.header)
+        target = kids[1] if len(kids) > 1 else None
+        outer_iterable = _for_iterable(nav, outer.header)
+        if target is None or not nav.is_token(target) or nav.label(target) != nav.label(step) \
+                or outer_iterable is None or not _is_range(nav, outer_iterable):
+            continue
+        outer_args = nav.kids(nav.kids(outer_iterable)[1])
+        start = nav.label(outer_args[0]) if len(outer_args) >= 2 and nav.is_token(outer_args[0]) \
+            else ""
+        if not (start.isdigit() and int(start) >= 1):
+            return None  # a step that can be 0 or negative
+        if _writes_in_loop(nav, outer, nav.label(step)) and any(
+                w != target for w in _writes_in_loop(nav, outer, nav.label(step))):
+            return None
+        span = sizes.range_length(args)
+        if span is None:
+            return None
+        if span == 0:
+            return constant(f"`{nav.text(iterable)}` has a constant size")
+        return Bound("log", 0, f"steps by `{nav.label(step)}`: n/{nav.label(step)} iterations, "
+                               f"n log n over the loop on `{nav.label(step)}`")
+    return None
 
 
 # while loops -------------------------------------------------------------
@@ -783,29 +831,34 @@ POP_CALLS = {"heappop"}
 
 
 def _drained_container(nav: _Graph, loop: Loop, cond: int) -> int | None:
-    """For ``while q:``, ``while len(q):`` or ``while len(q) > 0:`` where every
-    iteration takes an item from q and nothing adds to it, the token of q."""
+    """For ``while q:``, ``while len(q):`` or ``while len(q) > c:`` (also
+    ``!= c``, ``>= c``, with c a constant or a value the loop does not
+    change, and q a name or an entry such as ``q[k]``) where every iteration
+    takes an item from q and nothing adds to it: the node of q."""
     cond = _strip_parens(nav, cond)
     target = None
-    if nav.is_token(cond) and NAME.match(nav.label(cond)):
+    if _container_expr(nav, cond):
         target = cond
     elif nav.label(cond) in ("call", "comparison_operator"):
         call = cond if nav.label(cond) == "call" else _strip_parens(nav, nav.kids(cond)[0])
         if nav.label(cond) == "comparison_operator":
             kids = nav.kids(cond)
-            if len(kids) != 3 or nav.label(kids[1]) not in (">", "!=") \
-                    or not _is_constant_expr(nav, kids[2]) or nav.text(kids[2]) != "0":
+            if len(kids) != 3 or nav.label(kids[1]) not in (">", "!=", ">="):
+                return None
+            limit = kids[2]
+            if not (_is_constant_expr(nav, limit) or _invariant(nav, loop, limit)):
                 return None
         if nav.label(call) != "call":
             return None
         func, *rest = nav.kids(call)
         args = nav.kids(rest[0]) if rest else []
-        if nav.label(func) == "len" and len(args) == 1 and nav.is_token(args[0]):
+        if nav.label(func) == "len" and len(args) == 1 and _container_expr(nav, args[0]):
             target = args[0]
     if target is None:
         return None
-    name = nav.label(target)
-    if _writes_in_loop(nav, loop, name) or _mutated_in_loop(nav, loop, name):
+    text = nav.text(target)
+    names = {nav.label(t) for t in _names_in(nav, target)}
+    if any(_writes_in_loop(nav, loop, n) for n in names) or _grown_in_loop(nav, loop, text):
         return None
     for stmt in loop.body:
         if stmt == loop.header:
@@ -817,13 +870,110 @@ def _drained_container(nav: _Graph, loop: Loop, cond: int) -> int | None:
             func = nav.kids(node)[0]
             if nav.label(func) == "attribute":
                 parts = nav.kids(func)
-                if nav.label(parts[0]) == name and nav.label(parts[-1]) in POP_METHODS:
+                if nav.text(parts[0]) == text and nav.label(parts[-1]) in POP_METHODS:
                     return target
             elif nav.is_token(func) and nav.label(func) in POP_CALLS:
                 args = nav.kids(nav.kids(node)[1]) if len(nav.kids(node)) > 1 else []
-                if args and nav.label(args[0]) == name:
+                if args and nav.text(args[0]) == text:
                     return target
     return None
+
+
+def _container_expr(nav: _Graph, node: int) -> bool:
+    """A name, or an entry of one (``q``, ``q[k]``, ``self.q``)."""
+    if nav.is_token(node):
+        return NAME.match(nav.label(node)) is not None
+    if nav.label(node) in ("subscript", "attribute"):
+        return not any(nav.label(n) == "call" for n in _subtree(nav, node))
+    return False
+
+
+def _grown_in_loop(nav: _Graph, loop: Loop, text: str) -> bool:
+    """True if the loop adds to the container written ``text``:
+    ``text.append(...)``, ``heappush(text, ...)`` and the like."""
+    for stmt in loop.body:
+        if stmt == loop.header:
+            continue
+        for node in _subtree(nav, stmt):
+            if nav.label(node) != "call" or not nav.kids(node):
+                continue
+            func = nav.kids(node)[0]
+            if nav.label(func) == "attribute":
+                parts = nav.kids(func)
+                if nav.text(parts[0]) == text and nav.label(parts[-1]) in MUTATORS:
+                    return True
+            elif nav.is_token(func) and nav.label(func) in MUTATORS:
+                args = nav.kids(nav.kids(node)[1]) if len(nav.kids(node)) > 1 else []
+                if args and nav.text(args[0]) == text:
+                    return True
+    return False
+
+
+FALSY = {"False", "0", "None", "''", '""'}
+
+
+def _marking_bound(nav: _Graph, sizes: _Sizes, loop: Loop, left: int, op: str,
+                   right: int | None) -> Bound | None:
+    """A loop that tests an entry ``X[i]`` and, on every iteration, sets that
+    entry to a value that fails the test (``while u[i] == 1: u[i] = 2;
+    i = a[i]``) retires one entry of X per iteration: at most len(X) times.
+
+    ``op`` is ``==`` or ``!=`` against a constant ``right``, or "truthy" /
+    "falsy" (``while X[i]:`` / ``while not X[i]:``) with ``right`` None.
+    """
+    if op in ("==", "!=") and right is not None and nav.label(left) != "subscript":
+        left, right = right, left
+    if nav.label(left) != "subscript" or len(nav.kids(left)) != 2:
+        return None
+    if op in ("==", "!=") and (right is None or not _literal(nav, right)):
+        return None
+    if op not in ("==", "!=", "truthy", "falsy"):
+        return None
+    base, index = nav.kids(left)
+    base_text, index_text = nav.text(base), nav.text(index)
+    base_names = {nav.label(t) for t in _names_in(nav, base)}
+    if any(_writes_in_loop(nav, loop, n) or _mutated_in_loop(nav, loop, n) for n in base_names):
+        return None
+    marks, others = [], []
+    for stmt in loop.body:
+        if stmt == loop.header or nav.label(stmt) != "expression_statement":
+            continue
+        assign = nav.kids(stmt)[0] if nav.kids(stmt) else None
+        if assign is None or nav.label(assign) != "assignment":
+            continue
+        target, value = nav.kids(assign)[0], nav.kids(assign)[-1]
+        if nav.label(target) != "subscript" or nav.text(nav.kids(target)[0]) != base_text:
+            continue
+        if nav.text(nav.kids(target)[1]) == index_text and _literal(nav, value) \
+                and _runs_every_iteration(nav, loop, assign):
+            marks.append((stmt, nav.text(value)))
+        else:
+            others.append(stmt)
+    if not marks or others:
+        return None
+    mark_stmt, value = marks[0]
+    fails = {"==": value != (nav.text(right) if right is not None else None),
+             "!=": value == (nav.text(right) if right is not None else None),
+             "truthy": value in FALSY, "falsy": value not in FALSY}[op]
+    if not fails or any(v != value for _, v in marks):
+        return None
+    # the entry marked must be the one just tested: the index may not change before
+    mark_line = nav.g.nodes[mark_stmt].line or 0
+    for name in {nav.label(t) for t in _names_in(nav, index)}:
+        if any((nav.g.nodes[w].line or 0) < mark_line for w in _writes_in_loop(nav, loop, name)):
+            return None
+    bound = _from_size(sizes.of(base), f"`{base_text}`")
+    if bound.kind == "unknown":
+        return bound
+    return Bound(bound.kind, bound.degree,
+                 f"marks one entry of `{base_text}` on every iteration")
+
+
+def _literal(nav: _Graph, node: int) -> bool:
+    node = _strip_parens(nav, node)
+    return _is_constant_expr(nav, node) or (
+        nav.is_token(node) and (nav.label(node) in LITERAL_KEYWORDS or STRING.match(nav.label(node))
+                                is not None)) or nav.label(node) == "string"
 
 
 def _moves_every_iteration(nav: _Graph, loop: Loop, cond: int) -> bool:
@@ -1054,7 +1204,56 @@ def _while_bound(nav: _Graph, sizes: _Sizes, loop: Loop) -> Bound:
     cond = _while_condition(nav, loop.header)
     if cond is None:
         return unknown("no loop condition found")
-    return _condition_bound(nav, sizes, loop, _strip_parens(nav, cond))
+    cond = _strip_parens(nav, cond)
+    if nav.label(cond) in ("True", "1"):
+        exits = _exit_conditions(nav, loop)
+        if exits:
+            return _while_true_bound(nav, sizes, loop, exits)
+    return _condition_bound(nav, sizes, loop, cond)
+
+
+NEGATED = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
+
+
+def _exit_conditions(nav: _Graph, loop: Loop) -> list[int]:
+    """Conditions C of ``if C: ... break`` (or return) that the loop body runs
+    on every iteration: the loop goes on only while each C is false."""
+    found = []
+    block = next((k for k in nav.kids(loop.header) if nav.label(k) == "block"), None)
+    for stmt in nav.kids(block) if block is not None else []:
+        if nav.label(stmt) != "if_statement":
+            continue
+        kids = nav.kids(stmt)
+        body = next((k for k in kids if nav.label(k) == "block"), None)
+        if body is None or any(nav.label(k) in ("elif_clause", "else_clause") for k in kids):
+            continue
+        if any(nav.label(k) in ("break_statement", "return_statement") for k in nav.kids(body)):
+            found.append(_strip_parens(nav, kids[1]))
+    return found
+
+
+def _while_true_bound(nav: _Graph, sizes: _Sizes, loop: Loop, exits: list[int]) -> Bound:
+    """``while True:`` left by ``if C: break``: bound it as ``while not C``.
+    With several exits the loop stops at the first, as with ``and``."""
+    parts = []
+    for c in exits:
+        kids = nav.kids(c)
+        if nav.label(c) == "comparison_operator" and len(kids) == 3 \
+                and nav.label(kids[1]) in NEGATED:
+            bound = _comparison_bound(nav, sizes, loop, c, _strip_parens(nav, kids[0]),
+                                      NEGATED[nav.label(kids[1])], _strip_parens(nav, kids[2]))
+        elif nav.label(c) == "not_operator":
+            bound = _condition_bound(nav, sizes, loop, _strip_parens(nav, kids[-1]))
+        else:
+            bound = unknown(f"exit condition `{nav.text(c)}` is not a simple comparison")
+        parts.append((bound, c))
+    known = [b for b, _ in parts if b.kind != "unknown"]
+    if not known:
+        return unknown(f"`while True` whose exits ({', '.join(nav.text(c) for c in exits)}) "
+                       f"have no known bound")
+    sure = [b for b, c in parts if b.kind != "unknown" and _moves_every_iteration(nav, loop, c)]
+    bound = min(sure, key=_rank) if sure else max(known, key=_rank)
+    return Bound(bound.kind, bound.degree, f"`while True` until an exit: {bound.reason}")
 
 
 def _rank(b: Bound) -> tuple[int, int]:
@@ -1114,6 +1313,12 @@ def _condition_bound(nav: _Graph, sizes: _Sizes, loop: Loop, cond: int) -> Bound
         size = _max(*(_initial_size(nav, sizes, loop, t) for t in changing))
         names = "`..`".join(dict.fromkeys(nav.label(t) for t in changing))
         return describe_log(size, f"`{names}` halve around a midpoint")
+    # every name the loop changes in the condition is divided by an amount the
+    # loop does not change (while n % i == 0: n //= i): at most log n times
+    if changing and all(updates(nav.label(t)) == {"halve"} for t in changing):
+        size = _max(*(_initial_size(nav, sizes, loop, t) for t in changing))
+        names = "`, `".join(dict.fromkeys(nav.label(t) for t in changing))
+        return describe_log(size, f"`{names}` is divided on every change")
 
     def describe(kind: str, size: Size, why: str) -> Bound:
         if size is None:
@@ -1129,13 +1334,23 @@ def _condition_bound(nav: _Graph, sizes: _Sizes, loop: Loop, cond: int) -> Bound
     # and nothing added to it, the loop runs as many times as q has items
     drained = _drained_container(nav, loop, cond)
     if drained is not None:
-        bound = _from_size(sizes.of(drained), f"`{nav.label(drained)}`")
+        bound = _from_size(sizes.of(drained), f"`{nav.text(drained)}`")
         if bound.kind == "unknown":
             return bound
         constant_size = bound.kind == "poly" and bound.degree == 0
         grows = "has a constant size" if constant_size else "grows with the input"
         return Bound(bound.kind, bound.degree,
-                     f"takes an item from `{nav.label(drained)}` every iteration, which {grows}")
+                     f"takes an item from `{nav.text(drained)}` every iteration, which {grows}")
+    # while X[i]: / while not X[i]: with X[i] marked on every iteration
+    if label == "subscript":
+        marked = _marking_bound(nav, sizes, loop, cond, "truthy", None)
+        if marked is not None:
+            return marked
+    if label == "not_operator" and nav.label(_strip_parens(nav, nav.kids(cond)[-1])) == "subscript":
+        marked = _marking_bound(nav, sizes, loop, _strip_parens(nav, nav.kids(cond)[-1]),
+                                "falsy", None)
+        if marked is not None:
+            return marked
     # while x:  (truthiness of a counter)
     if nav.is_token(cond) and NAME.match(nav.label(cond)):
         name = nav.label(cond)
@@ -1152,6 +1367,29 @@ def _condition_bound(nav: _Graph, sizes: _Sizes, loop: Loop, cond: int) -> Bound
     if len(kids) != 3:
         return unknown(f"condition `{nav.text(cond)}` is not a simple comparison")
     left, op, right = _strip_parens(nav, kids[0]), nav.label(kids[1]), _strip_parens(nav, kids[2])
+    return _comparison_bound(nav, sizes, loop, cond, left, op, right)
+
+
+def _comparison_bound(nav: _Graph, sizes: _Sizes, loop: Loop, cond: int, left: int, op: str,
+                      right: int) -> Bound:
+    """Bound of a loop that runs while ``left op right`` holds."""
+    midpoints = _midpoint_names(nav, loop)
+
+    def updates(name: str) -> set[str]:
+        return _updates(nav, loop, name, midpoints)
+
+    def describe(kind: str, size: Size, why: str) -> Bound:
+        if size is None:
+            return unknown(f"cannot tell how large the counter starts ({why})")
+        if size == 0:
+            return constant(f"{why}, starting from a constant")
+        if kind == "log":
+            return Bound("poly", 1, why) if size >= EXP else Bound("log", 0, why)
+        return Bound("exp", 0, why) if size >= EXP else Bound("poly", size, why)
+
+    marked = _marking_bound(nav, sizes, loop, left, op, right)
+    if marked is not None:
+        return marked
     if op not in COMPARE_FLIP or op == "==":
         return unknown(f"condition uses `{op}`")
 
@@ -1336,6 +1574,8 @@ def _costed_call(nav: _Graph, call: int) -> tuple[str, int | None, str] | None:
     if nav.label(func) == "attribute":
         parts = nav.kids(func)
         name, receiver = nav.label(parts[-1]), parts[0]
+        if nav.is_token(receiver) and nav.label(receiver) in SELF_NAMES:
+            return None  # self.count(...) is the class's own method, not list.count
         if name in SORTING_METHODS:
             return f".{name}", receiver, "sort"
         if name in LINEAR_METHODS:

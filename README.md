@@ -27,6 +27,7 @@ The code is never run.
 | Built-in call costs: sorting n log n, linear calls and methods (T3.4) | Done: 39.3% accuracy (50.7% when answered) on the dev split, see `experiments/builtin_costs/` |
 | Calls to the file's own functions, globals and return values; reading input not costed | Done |
 | Accuracy work: more while-loop rules, container kinds (`in`, `.remove`, `.pop`), bisect/heapq, itertools | Done: 46.8% accuracy (62.7% when answered) on the dev split, see `experiments/accuracy_by_step/` |
+| Loop coverage: division, harmonic steps, `while True` exits, marking, emptied containers, `self.m()` calls | Done: 85.8% of loops bounded (while loops 45.2%), 47.2% accuracy |
 | Comparison with the previous version, pull request comment (T5) | Done: `pr-complexity compare` / `diff`, GitHub Action (`action.yml`) |
 | External-call counting: file, database, network, subprocess; through own functions (T4) | Done: no false matches in CodeComplex, see `experiments/external_calls/` |
 | Synthetic dataset of functions and before/after pairs (T6) | Next |
