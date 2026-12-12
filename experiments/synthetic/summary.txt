@@ -1,0 +1,26 @@
+Single functions (RQ1)
+group        functions  coverage  accuracy
+loops              910    100.0%    100.0%
+recursion           90      0.0%      0.0%
+all               1000     91.0%     91.0%
+
+class                        functions  coverage  accuracy
+loops: O(1)                        130    100.0%    100.0%
+loops: O(log n)                    130    100.0%    100.0%
+loops: O(n log n)                  130    100.0%    100.0%
+loops: O(n)                        130    100.0%    100.0%
+loops: O(n^2)                      130    100.0%    100.0%
+loops: O(n^3)                      130    100.0%    100.0%
+loops: exponential                 130    100.0%    100.0%
+recursion: O(n log n)               30      0.0%      0.0%
+recursion: O(n)                     30      0.0%      0.0%
+recursion: exponential              30      0.0%      0.0%
+
+External call counts right: 209 of 209 (100.0%)
+
+Pairs (RQ3)
+pairs: {'no change': 200, 'regression': 200, 'improvement': 100}
+detection rate:       100.0% of regressions flagged
+false alarm rate:     0.0% of no-change pairs flagged
+precision:            100.0% of flagged pairs are regressions
+improvements flagged: 0.0%

@@ -14,6 +14,8 @@
                                               count programs and graph failures
                                               in the CodeComplex dataset
     pr-complexity codecomplex-eval [--data FILE] [--split S] [--predictions OUT.csv]
+    pr-complexity synthetic-generate [--out DIR] [--seed N]   build the synthetic dataset
+    pr-complexity synthetic-eval [--dir DIR] [--output FILE]  score on the synthetic dataset
                                               accuracy and confusion matrices
                                               (dev split unless told otherwise)
 """
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 
@@ -35,6 +38,9 @@ from .datasets.codecomplex import (
     load_codecomplex,
     select,
 )
+from .datasets.synthetic import DEFAULT_DIR as SYNTHETIC_DIR
+from .datasets.synthetic import DEFAULT_SEED as SYNTHETIC_SEED
+from .datasets.synthetic import generate as generate_synthetic
 from .evaluation import GROUPS, Prediction, predict_all, summarise
 from .external import count_text, load_patterns
 from .graphs import (
@@ -47,6 +53,7 @@ from .graphs import (
 )
 from .program import analyse_program
 from .revisions import GitError, compare_revisions
+from .synthetic_eval import evaluate as evaluate_synthetic
 
 
 def _cmd_functions(args: argparse.Namespace) -> int:
@@ -165,6 +172,37 @@ def _report_options(p: argparse.ArgumentParser) -> None:
                         "empty when there are none) to this file")
     p.add_argument("--fail-on-regression", action="store_true",
                    help="exit with status 1 if any function got worse")
+
+
+def _cmd_synthetic_generate(args: argparse.Namespace) -> int:
+    counts = generate_synthetic(Path(args.out), args.seed)
+    print(f"wrote {counts['functions']} functions and {counts['pairs']} pairs to {args.out} "
+          f"(seed {args.seed})")
+    return 0
+
+
+def _cmd_synthetic_eval(args: argparse.Namespace) -> int:
+    results = evaluate_synthetic(args.dir)
+    if args.output:
+        Path(args.output).write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    functions, pairs = results["functions"], results["pairs"]
+    print("Single functions (RQ1)")
+    print(f"{'group':12} {'functions':>9} {'coverage':>9} {'accuracy':>9}")
+    for group, s in functions["summary"].items():
+        print(f"{group:12} {s['functions']:9} {s['coverage']:8}% {s['accuracy']:8}%")
+    print()
+    print(f"{'class':28} {'functions':>9} {'coverage':>9} {'accuracy':>9}")
+    for label, s in functions["by class"].items():
+        print(f"{label:28} {s['functions']:9} {s['coverage']:8}% {s['accuracy']:8}%")
+    ext = functions["external call counts"]
+    print(f"\nExternal call counts right: {ext['correct']} of {ext['calls']} ({ext['accuracy']}%)")
+    print("\nPairs (RQ3)")
+    print(f"pairs: {pairs['pairs']}")
+    print(f"detection rate:       {pairs['detection rate']}% of regressions flagged")
+    print(f"false alarm rate:     {pairs['false alarm rate']}% of no-change pairs flagged")
+    print(f"precision:            {pairs['precision']}% of flagged pairs are regressions")
+    print(f"improvements flagged: {pairs['improvements flagged']}%")
+    return 0
 
 
 def _load_split(args: argparse.Namespace) -> list[Program] | None:
@@ -296,6 +334,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", default=".", help="the git repository (default: %(default)s)")
     _report_options(p)
     p.set_defaults(func=_cmd_diff)
+
+    p = sub.add_parser("synthetic-generate",
+                       help="build the synthetic dataset (functions and pairs, known answers)")
+    p.add_argument("--out", default=str(SYNTHETIC_DIR), help="folder (default: %(default)s)")
+    p.add_argument("--seed", type=int, default=SYNTHETIC_SEED,
+                   help="random seed (default: %(default)s)")
+    p.set_defaults(func=_cmd_synthetic_generate)
+
+    p = sub.add_parser("synthetic-eval", help="score the analysis on the synthetic dataset")
+    p.add_argument("--dir", default=str(SYNTHETIC_DIR), help="folder (default: %(default)s)")
+    p.add_argument("--output", help="also write all results, row by row, to this JSON file")
+    p.set_defaults(func=_cmd_synthetic_eval)
 
     p = sub.add_parser("codecomplex-stats",
                        help="count programs and graph failures in the CodeComplex dataset")

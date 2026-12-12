@@ -30,7 +30,8 @@ The code is never run.
 | Loop coverage: division, harmonic steps, `while True` exits, marking, emptied containers, `self.m()` calls | Done: 85.8% of loops bounded (while loops 45.2%), 47.2% accuracy |
 | Comparison with the previous version, pull request comment (T5) | Done: `pr-complexity compare` / `diff`, GitHub Action (`action.yml`) |
 | External-call counting: file, database, network, subprocess; through own functions (T4) | Done: no false matches in CodeComplex, see `experiments/external_calls/` |
-| Synthetic dataset of functions and before/after pairs (T6) | Next |
+| Synthetic dataset of functions and before/after pairs (T6) | Done: `synthetic/` (1,000 functions, 500 pairs, seed 2026); hand-check of 100 labels pending |
+| Evaluation against existing tools and the loop-depth baseline (T7) | Next |
 
 ## Setup
 
@@ -145,6 +146,21 @@ matched after imports are resolved (`requests.get`, `subprocess.run`,
 client. Method names are matched by name only, so a method called `execute`
 on something that is not a database is a false alarm.
 
+### Synthetic dataset
+
+```bash
+pr-complexity synthetic-generate      # rebuilds synthetic/ exactly (seed 2026)
+pr-complexity synthetic-eval          # accuracy per class; detection and false-alarm rates
+```
+
+1,000 functions and 500 before/after pairs whose answers are known from
+how they were built (see `synthetic/README.md`). On it the analysis is
+right on all 910 loop-built functions and every database-call count,
+detects all 200 regressions and raises no false alarm on the 200
+no-change pairs; the 90 recursive functions are unknown (decision D2).
+The dataset only uses supported constructs, so this checks the rules are
+implemented correctly; CodeComplex measures real code.
+
 ### On pull requests (GitHub Actions)
 
 ```yaml
@@ -200,6 +216,8 @@ src/pr_complexity/   the tool
   program.py         whole files: calls between functions, globals, return values
   external.py        external calls (file, database, network, subprocess) and their counts
   external_calls.json  the patterns external.py matches
+  datasets/synthetic.py  the synthetic dataset generator (T6)
+  synthetic_eval.py  scores on the synthetic dataset
   compare.py         two versions of a file, function by function; reports
   revisions.py       the files a pull request changes, read from git
   evaluation.py      scoring predictions: accuracy, coverage, confusion matrices
@@ -212,6 +230,7 @@ examples/single/     labelled functions; first line is "# expected: <class>"
 examples/pairs/      before/after pairs with expected.json
 tests/               pytest suite
 action.yml           the GitHub Action (runs `pr-complexity diff`, comments on the pull request)
+synthetic/           the generated synthetic dataset and the hand-check sample
 ```
 
 ## Decisions
